@@ -31,7 +31,7 @@ A desktop app for Windows, macOS and Linux, built with [Godot 4](https://godoten
 
 - glTF and GLB (the main format; it carries mesh, skeleton and weights in one file).
 - OBJ for meshes without a skeleton.
-- FBX (to verify how well Godot's FBX import works at runtime).
+- FBX (to verify: how well Godot's FBX import works at runtime).
 
 ### 2. Skeleton
 
