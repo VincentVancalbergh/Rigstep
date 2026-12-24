@@ -1,0 +1,44 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://rig/joint.gd" id="1"]
+[ext_resource type="Material" path="res://rig/joint.material.tres" id="2"]
+[ext_resource type="Material" path="res://rig/bone.material.tres" id="3"]
+[ext_resource type="Material" path="res://rig/joint_selected.material.tres" id="4"]
+
+[sub_resource type="SphereShape3D" id="shape"]
+resource_local_to_scene = true
+radius = 0.02
+
+[sub_resource type="SphereMesh" id="ball"]
+radius = 1.0
+height = 2.0
+radial_segments = 16
+rings = 8
+
+[sub_resource type="CylinderMesh" id="bone"]
+top_radius = 0.2
+bottom_radius = 1.0
+height = 1.0
+radial_segments = 8
+rings = 1
+
+[node name="Joint" type="Area3D"]
+monitoring = false
+monitorable = false
+script = ExtResource("1")
+selected_material = ExtResource("4")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+shape = SubResource("shape")
+
+[node name="Ball" type="MeshInstance3D" parent="."]
+material_override = ExtResource("2")
+cast_shadow = 0
+mesh = SubResource("ball")
+
+[node name="Bone" type="MeshInstance3D" parent="."]
+material_override = ExtResource("3")
+cast_shadow = 0
+mesh = SubResource("bone")
+
+[connection signal="input_event" from="." to="." method="_on_input_event"]

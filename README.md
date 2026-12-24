@@ -42,7 +42,7 @@ A desktop app for Windows, macOS and Linux, built with [Godot 4](https://godoten
   - Unreal Engine (Mannequin),
   - Mixamo naming, so Mixamo animations can be retargeted.
 - **Import a skeleton** from another rigged glTF file.
-- **Fitting:** drag joints onto the model. A dropped joint lands inside the mesh, halfway between the front and back surface under the cursor, so it is always roughly in the right place. Mirroring is on by default: placing the left elbow also places the right one.
+- **Fitting:** drag joints onto the model. A dropped joint lands inside the mesh, halfway between the front and back surface under the cursor, so it is always roughly in the right place. Mirroring is on by default: placing the left elbow also places the right one. Child joints move along with their parent; holding Shift leaves them where they are.
 - **Editing:** add, remove, rename and re-parent bones; adjust bone roll with a handle instead of typing numbers.
 
 ### 3. Skinning proposal
@@ -91,6 +91,7 @@ Rigstep uses the conventions of game editors.
 | Focus on the selection | F | Same |
 | Select a joint, bone or part | Left click | Same |
 | Move a joint | Drag it with the left mouse button | Same |
+| Move a joint without its child joints | Shift while dragging | Same |
 | Toggle mirroring | M | Same |
 | Brush size | [ and ] | ^ and $ (the same two keys, right of P) |
 | Undo, redo | Ctrl+Z, Ctrl+Y | Same |
@@ -109,7 +110,24 @@ Rigstep opens with that model loaded and the engine's skeleton template chosen. 
 
 ## Status
 
-Planned. Nothing is built yet; this README is the specification.
+This README is the specification. A first slice is built:
+
+- import of glTF and GLB (an existing skeleton is left out),
+- the camera controls for mouse and keyboard,
+- a humanoid skeleton with Godot's bone names, with joint dragging, mirroring and undo,
+- automatic weights, computed again when a joint moves,
+- a test pose, by dragging joints,
+- export to glTF and GLB.
+
+Everything else is planned.
+
+## Development
+
+Open the folder in Godot 4.7.2 and press F5. To run the tests:
+
+```
+godot --headless --path . -s tests/test_rigging.gd
+```
 
 ## License
 

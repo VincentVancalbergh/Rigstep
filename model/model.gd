@@ -1,0 +1,121 @@
+class_name Model
+extends Node3D
+## The imported model, shown without a skeleton.
+##
+## Its surface is copied to [StaticBody3D] shapes so joints can be dropped
+## inside the mesh with ordinary physics raycasts.
+
+const RAY_LENGTH := 1000.0
+const MAX_HITS := 64
+
+## True when the file came with a skeleton, which was left out.
+var had_skeleton := false
+
+var _meshes: Array[MeshInstance3D] = []
+
+@onready var body: StaticBody3D = $Body
+
+
+## Replaces the current model with a glTF or GLB file.
+func load_file(path: String) -> Error:
+	var document := GLTFDocument.new()
+	var state := GLTFState.new()
+	var error := document.append_from_file(path, state)
+	if error != OK:
+		return error
+	var scene := document.generate_scene(state)
+	if scene == null:
+		return ERR_FILE_CORRUPT
+	if scene.find_children("*", "MeshInstance3D", true, false).is_empty():
+		scene.free()
+		return ERR_INVALID_DATA
+
+	clear()
+	add_child(scene)
+	had_skeleton = not scene.find_children("*", "Skeleton3D", true, false).is_empty()
+	for mesh_instance: MeshInstance3D in scene.find_children("*", "MeshInstance3D", true, false):
+		_meshes.append(_copy_mesh(mesh_instance))
+	scene.free()
+	return OK
+
+
+func clear() -> void:
+	for mesh_instance in _meshes:
+		mesh_instance.free()
+	_meshes.clear()
+	for shape in body.get_children():
+		shape.free()
+
+
+func is_loaded() -> bool:
+	return not _meshes.is_empty()
+
+
+func get_meshes() -> Array[MeshInstance3D]:
+	return _meshes
+
+
+func get_bounds() -> AABB:
+	var bounds := AABB()
+	for i in _meshes.size():
+		var mesh_bounds := _meshes[i].transform * _meshes[i].get_aabb()
+		bounds = mesh_bounds if i == 0 else bounds.merge(mesh_bounds)
+	return bounds
+
+
+## Returns the point halfway between the surface the ray enters and the surface
+## where it leaves the model again, or null when the ray misses.
+func find_middle(from: Vector3, direction: Vector3) -> Variant:
+	var entry: Variant = null
+	var last := Vector3.ZERO
+	var depth := 0
+	var query := PhysicsRayQueryParameters3D.create(from, from + direction * RAY_LENGTH)
+	query.hit_back_faces = true
+	for i in MAX_HITS:
+		var hit := get_world_3d().direct_space_state.intersect_ray(query)
+		if hit.is_empty():
+			break
+		last = hit.position
+		if _get_face_normal(hit).dot(direction) < 0.0:
+			depth += 1
+			if entry == null:
+				entry = last
+		elif entry != null:
+			depth -= 1
+			if depth <= 0:
+				break
+		query.from = last + direction * 0.0001
+	if entry == null:
+		return null
+	return (entry + last) / 2.0
+
+
+# The normal in the raycast result always faces the ray, so it cannot tell the
+# front of the model from the back. The winding of the triangle can.
+func _get_face_normal(hit: Dictionary) -> Vector3:
+	var collision := body.get_child(hit.shape) as CollisionShape3D
+	var faces: PackedVector3Array = collision.get_meta("faces")
+	var i: int = hit.face_index * 3
+	return Plane(faces[i], faces[i + 1], faces[i + 2]).normal
+
+
+func _copy_mesh(source: MeshInstance3D) -> MeshInstance3D:
+	var copy := MeshInstance3D.new()
+	copy.name = source.name
+	copy.mesh = source.mesh
+	copy.transform = source.global_transform
+	if source.skin:
+		# Skinned vertices end up in skeleton space.
+		copy.mesh = source.bake_mesh_from_current_skeleton_pose()
+		copy.transform = source.get_node(source.skeleton).global_transform
+	add_child(copy)
+
+	var faces := copy.transform * copy.mesh.get_faces()
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(faces)
+	shape.backface_collision = true
+	var collision := CollisionShape3D.new()
+	collision.shape = shape
+	collision.set_meta("faces", faces)
+	body.add_child(collision)
+	return copy
