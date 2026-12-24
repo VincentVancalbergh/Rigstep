@@ -31,15 +31,17 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Look for changes since the last release
+      - name: Look for source changes since the last release
         id: changes
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           last=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // ""')
           range=${last:+refs/tags/$last..}HEAD
-          count=$(git rev-list --count "$range")
-          echo "$count new commits since ${last:-the start}." | tee -a "$GITHUB_STEP_SUMMARY"
+          # Everything counts as source, except files that do not affect the app.
+          count=$(git rev-list --count "$range" -- . \
+            ':!*.md' ':!LICENSE' ':!.gitignore' ':!.github' ':!tests')
+          echo "$count commits changed the source since ${last:-the start}." | tee -a "$GITHUB_STEP_SUMMARY"
 
           version=$(date -u +%Y.%-m.%-d)
           # A second release on the same day gets the run number added.

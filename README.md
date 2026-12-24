@@ -132,7 +132,7 @@ godot --headless --path . -s tests/test_rigging.gd
 
 ### Releases
 
-Every Sunday morning (05:17 UTC), a [GitHub workflow](.github/workflows/release.yml) checks whether `main` has new commits since the last release. If it has, the workflow runs the tests, builds Rigstep for Windows, macOS and Linux, and publishes a release with the list of commits. The version is the date, such as `2026.12.27`. The workflow can also be started by hand from the Actions tab.
+Every Sunday morning (05:17 UTC), a [GitHub workflow](.github/workflows/release.yml) checks whether any commit on `main` has changed the source code since the last release. Changes to only documentation, tests or the workflow itself do not count. If there are source changes, the workflow runs the tests, builds Rigstep for Windows, macOS and Linux, and publishes a release with the list of commits. The version is the date, such as `2026.12.27`. The workflow can also be started by hand from the Actions tab.
 
 ## License
 
