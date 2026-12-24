@@ -1,0 +1,122 @@
+name: Weekly release
+
+on:
+  schedule:
+    # Every Sunday at 05:17 UTC. GitHub is busiest at the start of the hour.
+    - cron: "17 5 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+
+env:
+  # When changing the Godot version, take both checksums from the assets on
+  # https://github.com/godotengine/godot/releases
+  GODOT_VERSION: "4.7.2"
+  GODOT_SHA256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
+  TEMPLATES_SHA256: f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out main with its history
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Look for changes since the last release
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // ""')
+          range=${last:+refs/tags/$last..}HEAD
+          count=$(git rev-list --count "$range")
+          echo "$count new commits since ${last:-the start}." | tee -a "$GITHUB_STEP_SUMMARY"
+
+          version=$(date -u +%Y.%-m.%-d)
+          # A second release on the same day gets the run number added.
+          if git show-ref --quiet --tags "v$version"; then
+            version=$version.$GITHUB_RUN_NUMBER
+          fi
+          {
+            echo "count=$count"
+            echo "range=$range"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Install Godot and its export templates
+        if: steps.changes.outputs.count != '0'
+        run: |
+          url=https://github.com/godotengine/godot/releases/download/$GODOT_VERSION-stable
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o godot.zip "$url/Godot_v$GODOT_VERSION-stable_linux.x86_64.zip"
+          curl -fsSL --retry 3 -o templates.tpz "$url/Godot_v$GODOT_VERSION-stable_export_templates.tpz"
+          echo "$GODOT_SHA256  godot.zip" | sha256sum --check
+          echo "$TEMPLATES_SHA256  templates.tpz" | sha256sum --check
+
+          mkdir bin
+          unzip -q godot.zip
+          mv "Godot_v$GODOT_VERSION-stable_linux.x86_64" bin/godot
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+          templates=$HOME/.local/share/godot/export_templates/$GODOT_VERSION.stable
+          mkdir -p "$templates"
+          unzip -q -j templates.tpz -d "$templates" \
+            templates/version.txt templates/macos.zip \
+            templates/linux_release.x86_64 'templates/windows_release_x86_64*'
+
+      - name: Import the project
+        if: steps.changes.outputs.count != '0'
+        run: godot --headless --path . --import
+
+      - name: Run the tests
+        if: steps.changes.outputs.count != '0'
+        run: godot --headless --path . -s tests/test_rigging.gd
+
+      - name: Build
+        if: steps.changes.outputs.count != '0'
+        run: |
+          mkdir -p build/windows build/linux build/macos build/release
+          godot --headless --path . --export-release Windows
+          godot --headless --path . --export-release Linux
+          godot --headless --path . --export-release macOS
+
+      - name: Package
+        if: steps.changes.outputs.count != '0'
+        env:
+          VERSION: ${{ steps.changes.outputs.version }}
+        run: |
+          # These fail when an export did not produce its file.
+          zip -j "build/release/Rigstep-$VERSION-windows.zip" build/windows/Rigstep.exe LICENSE
+          cp LICENSE build/linux/
+          tar -czf "build/release/Rigstep-$VERSION-linux.tar.gz" -C build/linux Rigstep.x86_64 LICENSE
+          zip build/macos/Rigstep.zip LICENSE
+          unzip -l build/macos/Rigstep.zip | grep -q 'Contents/MacOS/Rigstep'
+          mv build/macos/Rigstep.zip "build/release/Rigstep-$VERSION-macos.zip"
+
+      - name: Publish the release
+        if: steps.changes.outputs.count != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RANGE: ${{ steps.changes.outputs.range }}
+          VERSION: ${{ steps.changes.outputs.version }}
+        run: |
+          {
+            echo "## Changes"
+            echo
+            git log --no-merges --format='- %s (%h)' "$RANGE"
+            echo
+            echo "The builds are not signed by a known publisher, so Windows and macOS warn when you first open the app."
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" build/release/* \
+            --target "$(git rev-parse HEAD)" \
+            --title "Rigstep $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md"
