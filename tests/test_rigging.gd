@@ -50,10 +50,51 @@ func _initialize() -> void:
 	_check(_get_weights(rig) != before, "weights follow a moved joint")
 
 	_check_export(rig)
+	await _check_existing_skeleton(main, folder)
 	await process_frame
 	main.free()
 	print("FAILED: %d" % _failures if _failures else "All tests passed.")
 	quit(1 if _failures else 0)
+
+
+# Exports the rig, imports it again and keeps its skeleton.
+func _check_existing_skeleton(main: Node, folder: String) -> void:
+	var model: Model = main.get_node("Model")
+	var rig: Rig = main.get_node("Rig")
+	var dialog: ConfirmationDialog = main.get_node("%SkeletonDialog")
+	var path := OS.get_temp_dir().path_join("rigstep_test_rigged_%d.glb" % OS.get_process_id())
+	var joints := {}
+	for bone in rig.get_bone_count():
+		joints[rig.get_bone_name(bone)] = rig.joint_positions[bone]
+	var bounds := model.get_bounds()
+	RigExporter.save(rig, path)
+
+	main.import_model(path)
+	DirAccess.remove_absolute(path)
+	_check(dialog.visible, "a file with a skeleton asks what to do")
+	dialog.get_cancel_button().pressed.emit()
+	_check(not rig.is_created() and model.is_loaded(), "the skeleton can be left out")
+	main._ask_about_skeleton()
+	dialog.get_ok_button().pressed.emit()
+	_check(rig.get_bone_count() == joints.size(), "the skeleton of the file is used")
+	_check(model.get_bounds().is_equal_approx(bounds), "the model keeps its size and place")
+	for bone in rig.get_bone_count():
+		if rig.joint_positions[bone].distance_to(joints[rig.get_bone_name(bone)]) > 0.001:
+			_check(false, "%s stays in place" % rig.get_bone_name(bone))
+	_check(rig.is_skinned(), "the weights of the file are used")
+	_check_weights(rig)
+
+	var weights := _get_weights(rig)
+	main._set_joints(_moved(rig, rig.find_bone("LeftLowerArm"), Vector3(0.05, 0, 0)))
+	_check(_get_weights(rig) == weights, "weights of the file are kept when a joint moves")
+	var bone := rig.find_bone("LeftLowerArm")
+	var skin: Skin = rig.meshes.get_child(0).skin
+	var in_place := rig.get_bone_global_rest(bone) * skin.get_bind_pose(bone)
+	_check(in_place.is_equal_approx(model.get_meshes()[0].transform), "moving a joint does not bend the model")
+	_check_export(rig)
+
+	main.import_model(folder + "character.glb")
+	_check(model.source_rig == null and not dialog.visible, "a file without a skeleton does not ask")
 
 
 func _moved(rig: Rig, bone: int, offset: Vector3) -> PackedVector3Array:

@@ -7,6 +7,13 @@ extends Skeleton3D
 
 signal joint_grabbed(joint: Joint)
 
+# These follow their parent completely. Automatic weights would make the eyes
+# and the jaw pull at the whole face.
+const UNWEIGHTED_BONES: Array[String] = ["root", "lefteye", "righteye", "jaw"]
+# How names tell the left side from the right one, and whether that is always
+# at the end of the name.
+const SIDES := [["Left", "Right", false], ["left", "right", false], ["_l", "_r", true], ["_L", "_R", true], [".l", ".r", true], [".L", ".R", true]]
+
 ## Bone names, parents and T-pose to start from.
 @export var profile: SkeletonProfile
 @export var joint_scene: PackedScene
@@ -14,8 +21,16 @@ signal joint_grabbed(joint: Joint)
 ## Where every joint is while the skeleton is at rest.
 var joint_positions: PackedVector3Array
 
+## True while the model uses the weights that came with the file. Those are kept
+## when joints move, like weights that were painted by hand.
+var keeps_weights := false
+## Bones that automatic weights leave alone.
+var unweighted_bones := {}
+
 var _template: Array[Transform3D] = []
 var _bounds: AABB
+var _center_x := 0.0
+var _has_profile := true
 
 @onready var joints: Node3D = $Joints
 @onready var meshes: Node3D = $Meshes
@@ -25,6 +40,7 @@ var _bounds: AABB
 func create(bounds: AABB) -> void:
 	clear()
 	_bounds = bounds
+	_center_x = bounds.get_center().x
 	for i in profile.bone_size:
 		add_bone(profile.get_bone_name(i))
 		var pose := profile.get_reference_pose(i)
@@ -34,13 +50,41 @@ func create(bounds: AABB) -> void:
 			pose = _template[parent] * pose
 		_template.append(pose)
 		_add_joint(i)
+	_skip_unweighted_names()
 	set_joint_positions(_fit_template(bounds))
+
+
+## Uses the skeleton that came with the model.
+func create_from_source(source: SourceRig, bounds: AABB) -> void:
+	clear()
+	_bounds = bounds
+	_has_profile = false
+	var positions := PackedVector3Array()
+	for i in source.bone_names.size():
+		add_bone(source.bone_names[i])
+		set_bone_parent(i, source.bone_parents[i])
+		_template.append(source.bone_rests[i])
+		positions.append(source.bone_rests[i].origin)
+		_add_joint(i)
+	_center_x = _find_center(positions)
+	keeps_weights = source.has_weights
+	if source.has_weights:
+		var weighted := source.get_weighted_bones()
+		for i in get_bone_count():
+			if not weighted.has(i):
+				unweighted_bones[i] = true
+	else:
+		_skip_unweighted_names()
+	set_joint_positions(positions)
 
 
 func clear() -> void:
 	clear_skin()
 	clear_bones()
 	_template.clear()
+	unweighted_bones.clear()
+	keeps_weights = false
+	_has_profile = true
 	for joint in joints.get_children():
 		joint.free()
 
@@ -77,12 +121,12 @@ func set_joint_positions(positions: PackedVector3Array) -> void:
 func move_joint(bone: int, to: Vector3, mirror: bool, alone := false) -> void:
 	var positions := joint_positions
 	var twin := get_twin(bone)
-	if mirror and twin < 0:
+	var is_centered := absf(positions[bone].x - _center_x) < _bounds.size.y * 0.01
+	if mirror and twin < 0 and is_centered:
 		to.x = positions[bone].x
 	_shift(positions, bone, to - positions[bone], alone)
 	if mirror and twin >= 0:
-		var center := _bounds.get_center().x
-		var twin_to := Vector3(2.0 * center - to.x, to.y, to.z)
+		var twin_to := Vector3(2.0 * _center_x - to.x, to.y, to.z)
 		_shift(positions, twin, twin_to - positions[twin], alone)
 	set_joint_positions(positions)
 
@@ -110,21 +154,28 @@ func reset_pose() -> void:
 ## The same bone on the other side of the body, or -1 for a bone in the middle.
 func get_twin(bone: int) -> int:
 	var bone_name := get_bone_name(bone)
-	if bone_name.begins_with("Left"):
-		return find_bone("Right" + bone_name.trim_prefix("Left"))
-	if bone_name.begins_with("Right"):
-		return find_bone("Left" + bone_name.trim_prefix("Right"))
+	for side: Array in SIDES:
+		for i in 2:
+			var here: String = side[i]
+			var there: String = side[1 - i]
+			var at := bone_name.rfind(here)
+			if at < 0 or (side[2] and not bone_name.ends_with(here)):
+				continue
+			var twin := find_bone(bone_name.left(at) + there + bone_name.substr(at + here.length()))
+			if twin >= 0:
+				return twin
 	return -1
 
 
 ## Where a bone ends: at its child joints, or a bit further when it has none.
 func get_bone_end(bone: int) -> Vector3:
 	var start := joint_positions[bone]
-	if get_bone_name(bone) == "Head":
+	if get_bone_name(bone).to_lower().ends_with("head"):
 		return Vector3(start.x, maxf(start.y, _bounds.end.y), start.z)
 	if not get_bone_children(bone).is_empty():
 		return _get_tail(bone, joint_positions)
-	return start + (start - joint_positions[get_bone_parent(bone)]) * 0.7
+	var parent := get_bone_parent(bone)
+	return start if parent < 0 else start + (start - joint_positions[parent]) * 0.7
 
 
 ## Moves the handles to the current pose.
@@ -133,7 +184,27 @@ func update_joints() -> void:
 		joint.position = get_bone_global_pose(joint.bone).origin
 		var parent := get_bone_parent(joint.bone)
 		# The root has no visible bone: it only marks the origin.
-		joint.draw_bone_from(get_bone_global_pose(parent).origin if parent > 0 else joint.position)
+		var has_line := parent >= 0 and get_bone_name(parent).to_lower() != "root"
+		joint.draw_bone_from(get_bone_global_pose(parent).origin if has_line else joint.position)
+
+
+func _skip_unweighted_names() -> void:
+	for i in get_bone_count():
+		if get_bone_name(i).to_lower() in UNWEIGHTED_BONES:
+			unweighted_bones[i] = true
+
+
+# The middle between the left and right joints. The bounds of the model are no
+# guide here: a sword in one hand moves their center.
+func _find_center(positions: PackedVector3Array) -> float:
+	var sum := 0.0
+	var count := 0
+	for bone in get_bone_count():
+		var twin := get_twin(bone)
+		if twin >= 0:
+			sum += (positions[bone].x + positions[twin].x) / 2.0
+			count += 1
+	return sum / count if count else _bounds.get_center().x
 
 
 func _add_joint(bone: int) -> void:
@@ -186,9 +257,8 @@ func _get_rests() -> Array[Transform3D]:
 
 
 func _get_tail(bone: int, positions: PackedVector3Array) -> Vector3:
-	var tail := profile.find_bone(profile.get_bone_tail(bone))
-	if profile.get_tail_direction(bone) == SkeletonProfile.TAIL_DIRECTION_SPECIFIC_CHILD and tail >= 0:
-		return positions[tail]
+	if _has_profile and profile.get_tail_direction(bone) == SkeletonProfile.TAIL_DIRECTION_SPECIFIC_CHILD:
+		return positions[profile.find_bone(profile.get_bone_tail(bone))]
 	var children := get_bone_children(bone)
 	if children.is_empty():
 		return positions[bone]

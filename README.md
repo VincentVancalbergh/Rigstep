@@ -32,6 +32,7 @@ A desktop app for Windows, macOS and Linux, built with [Godot 4](https://godoten
 - glTF and GLB (the main format; it carries mesh, skeleton and weights in one file).
 - OBJ for meshes without a skeleton.
 - FBX, import only. Tested with binary FBX in an exported Windows build of Godot 4.7.2: skeletons, skin weights (up to 8 bones per vertex), blend shapes, embedded textures and animations load at runtime. Text-format (ASCII) FBX, versions older than 7.4, macOS and Linux are not tested yet. Godot marks its FBX classes as experimental, so Rigstep pins the Godot version.
+- When a file already has a skeleton, Rigstep asks whether to use it or to start without one. Using it also keeps its skin weights. These count as painted by hand: they stay the same when a joint moves, until the user computes new weights. Animations in the file are not kept.
 - When a model refers to texture files that are missing, it still loads and Rigstep tells the user which ones are missing.
 
 ### 2. Skeleton
@@ -112,7 +113,7 @@ Rigstep opens with that model loaded and the engine's skeleton template chosen. 
 
 This README is the specification. A first slice is built:
 
-- import of glTF and GLB (an existing skeleton is left out),
+- import of glTF and GLB, with the choice to use an existing skeleton and its weights,
 - the camera controls for mouse and keyboard,
 - a humanoid skeleton with Godot's bone names, with joint dragging, mirroring and undo,
 - automatic weights, computed again when a joint moves,

@@ -47,8 +47,8 @@ func import_model(path: String) -> void:
 	_focus()
 	_update_view()
 	%Status.text = "Imported %s. Add a skeleton to continue." % path.get_file()
-	if model.had_skeleton:
-		%Status.text = "Imported %s without its own skeleton: editing an existing rig is not supported yet." % path.get_file()
+	if model.source_rig:
+		_ask_about_skeleton()
 
 
 func export_model(path: String) -> void:
@@ -92,6 +92,29 @@ func _focus() -> void:
 # --- Skeleton ---
 
 
+func _ask_about_skeleton() -> void:
+	var source := model.source_rig
+	var text := "This model already has a skeleton with %d bones" % source.bone_names.size()
+	text += " and skin weights." if source.has_weights else ", but no skin weights."
+	text += "\nDo you want to use it, or start without a skeleton?"
+	if source.has_animations:
+		text += "\n\nThe animations in this file are not kept in either case."
+	%SkeletonDialog.dialog_text = text
+	%SkeletonDialog.popup_centered()
+
+
+func _on_skeleton_dialog_confirmed() -> void:
+	_remove_skeleton()
+	rig.create_from_source(model.source_rig, model.get_bounds())
+	if model.source_rig.has_weights:
+		skinner.skin_from_source(model, rig)
+	_fill_bone_tree()
+	_update_view()
+	%Status.text = "Using the skeleton of the model. Drag its joints, or turn on Test Pose to try it."
+	if not rig.is_skinned():
+		%Status.text = "Using the skeleton of the model. Drag its joints, then compute the weights."
+
+
 func _on_add_skeleton_pressed() -> void:
 	_remove_skeleton()
 	rig.create(model.get_bounds())
@@ -109,7 +132,7 @@ func _fill_bone_tree() -> void:
 		item.set_text(0, rig.get_bone_name(bone))
 		item.set_metadata(0, bone)
 		items.append(item)
-		if rig.get_bone_name(bone).ends_with("Hand"):
+		if rig.get_bone_name(bone).to_lower().contains("hand"):
 			item.collapsed = true
 
 
@@ -171,7 +194,10 @@ func _set_joints(positions: PackedVector3Array) -> void:
 	%TestPose.button_pressed = false
 	_show_unskinned()
 	rig.set_joint_positions(positions)
-	if rig.is_skinned() or skinner.is_busy():
+	if rig.keeps_weights:
+		skinner.rebind(model, rig)
+		_update_view()
+	elif rig.is_skinned() or skinner.is_busy():
 		_compute_weights()
 
 
@@ -189,6 +215,7 @@ func _on_skin_pressed() -> void:
 
 
 func _compute_weights() -> void:
+	rig.keeps_weights = false
 	%Status.text = "Computing weights..."
 	skinner.skin(model, rig)
 	_update_view()

@@ -156,6 +156,12 @@ access = 2
 filters = PackedStringArray("*.glb;Binary glTF", "*.gltf;glTF")
 use_native_dialog = true
 
+[node name="SkeletonDialog" type="ConfirmationDialog" parent="UI"]
+unique_name_in_owner = true
+title = "Use the Existing Skeleton?"
+ok_button_text = "Use Its Skeleton"
+cancel_button_text = "Start Without"
+
 [connection signal="joint_grabbed" from="Rig" to="." method="_on_joint_grabbed"]
 [connection signal="finished" from="Skinner" to="." method="_on_skinner_finished"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/Import" to="UI/ImportDialog" method="popup_centered_ratio"]
@@ -164,5 +170,6 @@ use_native_dialog = true
 [connection signal="toggled" from="UI/Layout/Toolbar/Buttons/TestPose" to="." method="_on_test_pose_toggled"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/Export" to="UI/ExportDialog" method="popup_centered_ratio"]
 [connection signal="item_selected" from="UI/Layout/Middle/Bones" to="." method="_on_bones_item_selected"]
+[connection signal="confirmed" from="UI/SkeletonDialog" to="." method="_on_skeleton_dialog_confirmed"]
 [connection signal="file_selected" from="UI/ImportDialog" to="." method="import_model"]
 [connection signal="file_selected" from="UI/ExportDialog" to="." method="export_model"]

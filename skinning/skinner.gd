@@ -1,12 +1,8 @@
 class_name Skinner
 extends Node
-## Binds the model to the rig with automatic weights.
+## Binds the model to the rig, with automatic weights or those of the file.
 
 signal finished
-
-# These follow the head completely. Automatic weights would make them pull at
-# the whole face.
-const UNWEIGHTED_BONES: Array[StringName] = [&"Root", &"LeftEye", &"RightEye", &"Jaw"]
 
 var _busy := false
 var _again := false
@@ -35,34 +31,46 @@ func skin(model: Model, rig: Rig) -> void:
 			break
 	_busy = false
 	if model.is_loaded() and rig.is_created():
-		_apply(solver, model, rig)
+		_apply(solver.surface_bones, solver.surface_weights, model, rig)
 	finished.emit()
+
+
+## Shows the model with the weights that came with the file.
+func skin_from_source(model: Model, rig: Rig) -> void:
+	_apply(model.source_rig.surface_bones, model.source_rig.surface_weights, model, rig)
+
+
+## Keeps the weights, but makes the current joints the rest pose.
+func rebind(model: Model, rig: Rig) -> void:
+	var sources := model.get_meshes()
+	for i in sources.size():
+		(rig.meshes.get_child(i) as MeshInstance3D).skin = _create_skin(sources[i].transform, rig)
 
 
 func _collect(model: Model, rig: Rig) -> AutoWeights:
 	var solver := AutoWeights.new()
 	for bone in rig.get_bone_count():
-		if rig.get_bone_name(bone) not in UNWEIGHTED_BONES:
+		if not rig.unweighted_bones.has(bone):
 			solver.add_bone(bone, rig.joint_positions[bone], rig.get_bone_end(bone))
 	for mesh_instance in model.get_meshes():
 		solver.add_mesh(mesh_instance.mesh, mesh_instance.transform)
 	return solver
 
 
-func _apply(solver: AutoWeights, model: Model, rig: Rig) -> void:
+func _apply(bones: Array[PackedInt32Array], weights: Array[PackedFloat32Array], model: Model, rig: Rig) -> void:
 	rig.clear_skin()
 	var surface := 0
 	for source in model.get_meshes():
 		var skinned := MeshInstance3D.new()
 		skinned.name = source.name
-		skinned.mesh = _add_weights(source.mesh, solver, surface)
+		skinned.mesh = _add_weights(source.mesh, bones, weights, surface)
 		skinned.skin = _create_skin(source.transform, rig)
 		rig.meshes.add_child(skinned)
 		skinned.skeleton = skinned.get_path_to(rig)
 		surface += source.mesh.get_surface_count()
 
 
-func _add_weights(source: Mesh, solver: AutoWeights, first_surface: int) -> ArrayMesh:
+func _add_weights(source: Mesh, bones: Array[PackedInt32Array], weights: Array[PackedFloat32Array], first_surface: int) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	mesh.resource_name = source.resource_name
 	var source_array := source as ArrayMesh
@@ -72,9 +80,12 @@ func _add_weights(source: Mesh, solver: AutoWeights, first_surface: int) -> Arra
 			mesh.add_blend_shape(source_array.get_blend_shape_name(i))
 	for i in source.get_surface_count():
 		var arrays := source.surface_get_arrays(i)
-		arrays[Mesh.ARRAY_BONES] = solver.surface_bones[first_surface + i]
-		arrays[Mesh.ARRAY_WEIGHTS] = solver.surface_weights[first_surface + i]
-		mesh.add_surface_from_arrays(source.surface_get_primitive_type(i), arrays, source.surface_get_blend_shape_arrays(i))
+		arrays[Mesh.ARRAY_BONES] = bones[first_surface + i]
+		arrays[Mesh.ARRAY_WEIGHTS] = weights[first_surface + i]
+		# Files can have eight bones per vertex instead of four.
+		var has_eight: bool = arrays[Mesh.ARRAY_WEIGHTS].size() == arrays[Mesh.ARRAY_VERTEX].size() * 8
+		var flags := Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if has_eight else 0
+		mesh.add_surface_from_arrays(source.surface_get_primitive_type(i), arrays, source.surface_get_blend_shape_arrays(i), {}, flags)
 		mesh.surface_set_material(i, source.surface_get_material(i))
 		if source_array:
 			mesh.surface_set_name(i, source_array.surface_get_name(i))

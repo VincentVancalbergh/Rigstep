@@ -8,8 +8,8 @@ extends Node3D
 const RAY_LENGTH := 1000.0
 const MAX_HITS := 64
 
-## True when the file came with a skeleton, which was left out.
-var had_skeleton := false
+## The skeleton that came with the file, or null when it had none.
+var source_rig: SourceRig
 
 var _meshes: Array[MeshInstance3D] = []
 
@@ -32,7 +32,7 @@ func load_file(path: String) -> Error:
 
 	clear()
 	add_child(scene)
-	had_skeleton = not scene.find_children("*", "Skeleton3D", true, false).is_empty()
+	source_rig = _read_rig(scene)
 	for mesh_instance: MeshInstance3D in scene.find_children("*", "MeshInstance3D", true, false):
 		_meshes.append(_copy_mesh(mesh_instance))
 	scene.free()
@@ -43,6 +43,7 @@ func clear() -> void:
 	for mesh_instance in _meshes:
 		mesh_instance.free()
 	_meshes.clear()
+	source_rig = null
 	for shape in body.get_children():
 		shape.free()
 
@@ -99,15 +100,58 @@ func _get_face_normal(hit: Dictionary) -> Vector3:
 	return Plane(faces[i], faces[i + 1], faces[i + 2]).normal
 
 
+func _read_rig(scene: Node) -> SourceRig:
+	var skeletons := scene.find_children("*", "Skeleton3D", true, false)
+	if skeletons.is_empty():
+		return null
+	var result := SourceRig.new()
+	for skeleton: Skeleton3D in skeletons:
+		skeleton.reset_bone_poses()
+		result.add_skeleton(skeleton)
+	if result.bone_names.is_empty():
+		return null
+	for mesh_instance: MeshInstance3D in scene.find_children("*", "MeshInstance3D", true, false):
+		result.add_mesh(mesh_instance)
+	result.has_animations = not scene.find_children("*", "AnimationPlayer", true, false).is_empty()
+	return result
+
+
+# Where the mesh is while the skeleton is at rest.
+func _get_rest_transform(source: MeshInstance3D) -> Transform3D:
+	var skeleton := source.get_node_or_null(source.skeleton) as Skeleton3D
+	if source.skin and skeleton:
+		return _get_bind_transform(source.skin, 0, skeleton)
+	return source.global_transform
+
+
+func _get_bind_transform(skin: Skin, bind: int, skeleton: Skeleton3D) -> Transform3D:
+	var bone := SourceRig.get_bind_bone(skin, bind, skeleton)
+	return skeleton.global_transform * skeleton.get_bone_global_rest(bone) * skin.get_bind_pose(bind)
+
+
+# True when every bone leaves the mesh in the same place.
+func _is_undeformed(source: MeshInstance3D, skeleton: Skeleton3D, expected: Transform3D) -> bool:
+	var bounds := source.get_aabb()
+	var tolerance := (expected * bounds).size.length() * 0.001
+	for bind in source.skin.get_bind_count():
+		var actual := _get_bind_transform(source.skin, bind, skeleton)
+		for corner in 8:
+			var point := bounds.get_endpoint(corner)
+			if (actual * point).distance_to(expected * point) > tolerance:
+				return false
+	return true
+
+
 func _copy_mesh(source: MeshInstance3D) -> MeshInstance3D:
 	var copy := MeshInstance3D.new()
 	copy.name = source.name
 	copy.mesh = source.mesh
-	copy.transform = source.global_transform
-	if source.skin:
-		# Skinned vertices end up in skeleton space.
+	copy.transform = _get_rest_transform(source)
+	var skeleton := source.get_node_or_null(source.skeleton) as Skeleton3D
+	if source.skin and skeleton and not _is_undeformed(source, skeleton, copy.transform):
+		# The bones bend the mesh even at rest. Keep the shape they give it.
 		copy.mesh = source.bake_mesh_from_current_skeleton_pose()
-		copy.transform = source.get_node(source.skeleton).global_transform
+		copy.transform = skeleton.global_transform
 	add_child(copy)
 
 	var faces := copy.transform * copy.mesh.get_faces()
