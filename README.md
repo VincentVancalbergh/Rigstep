@@ -8,7 +8,7 @@ Rigging a character means placing a skeleton inside the model and deciding which
 
 Rigstep does one job, rigging, and does it with controls a gamer already knows:
 
-- Fly through the scene with the right mouse button and WASD, like in Unity, Unreal or Godot.
+- Fly through the scene with the right mouse button and WASD (ZQSD on AZERTY), like in Unity, Unreal or Godot.
 - Start from a skeleton that fits the target engine and drag its joints into place, instead of building bones from scratch.
 - Let Rigstep propose the skin weights, then test them by grabbing a limb and pulling it.
 - Fix weights by painting on the model, with the bone you are fixing highlighted.
@@ -65,23 +65,37 @@ A desktop app for Windows, macOS and Linux, built with [Godot 4](https://godoten
 
 ## Controls
 
-Rigstep uses the conventions of game editors. All keys can be changed in the settings.
+Rigstep uses the conventions of game editors.
 
-| Action | Control |
-|---|---|
-| Fly the camera | Hold right mouse button, then WASD to move, Q and E for down and up, mouse to look |
-| Move faster or slower while flying | Shift for faster, scroll wheel to change the flying speed |
-| Move the focus point forward and back | Scroll wheel (when not flying) |
-| Orbit around the focus point | Alt + left mouse button |
-| Pan | Middle mouse button |
-| Focus on the selection | F |
-| Select a joint, bone or part | Left click |
-| Move a joint | Drag it |
-| Toggle mirroring | M |
-| Brush size | [ and ] |
-| Undo, redo | Ctrl+Z, Ctrl+Y |
+### Remapping and profiles
 
-A gamepad can fly the camera too: left stick to move, right stick to look, triggers for down and up.
+- **Every control can be remapped** in the settings: keys, mouse buttons, the scroll wheel, modifier keys (Shift, Ctrl, Alt) and gamepad input. No control is hard-coded.
+- **Control profiles:** a profile is a complete set of controls. Users can keep several profiles and switch between them in the settings.
+- **Two profiles are built in:** QWERTY and AZERTY. On first start, Rigstep picks the one that matches the keyboard layout, or QWERTY if it does not recognise the layout.
+- The built-in profiles cannot be changed or deleted. Changing a control in one of them creates a copy, so the defaults are always available.
+- When a new mapping conflicts with an existing one, Rigstep shows the conflict and lets the user choose which one to keep.
+- Hints and tooltips in the app show the controls of the active profile.
+
+### Default controls
+
+| Action | QWERTY | AZERTY |
+|---|---|---|
+| Fly the camera | Hold right mouse button, mouse to look | Same |
+| Move while flying | W, A, S, D | Z, Q, S, D |
+| Down and up while flying | Q and E | A and E |
+| Move faster while flying | Shift | Same |
+| Change the flying speed | Scroll wheel (when flying) | Same |
+| Move the focus point forward and back | Scroll wheel (when not flying) | Same |
+| Orbit around the focus point | Alt + left mouse button | Same |
+| Pan | Middle mouse button | Same |
+| Focus on the selection | F | Same |
+| Select a joint, bone or part | Left click | Same |
+| Move a joint | Drag it with the left mouse button | Same |
+| Toggle mirroring | M | Same |
+| Brush size | [ and ] | ^ and $ (the same two keys, right of P) |
+| Undo, redo | Ctrl+Z, Ctrl+Y | Same |
+
+In both profiles, a gamepad can fly the camera too: left stick to move, right stick to look, triggers for down and up.
 
 ## Using Rigstep from Brikstep
 
