@@ -31,7 +31,8 @@ A desktop app for Windows, macOS and Linux, built with [Godot 4](https://godoten
 
 - glTF and GLB (the main format; it carries mesh, skeleton and weights in one file).
 - OBJ for meshes without a skeleton.
-- FBX (to verify: how well Godot's FBX import works at runtime).
+- FBX, import only. Tested with binary FBX in an exported Windows build of Godot 4.7.2: skeletons, skin weights (up to 8 bones per vertex), blend shapes, embedded textures and animations load at runtime. Text-format (ASCII) FBX, versions older than 7.4, macOS and Linux are not tested yet. Godot marks its FBX classes as experimental, so Rigstep pins the Godot version.
+- When a model refers to texture files that are missing, it still loads and Rigstep tells the user which ones are missing.
 
 ### 2. Skeleton
 
@@ -46,19 +47,20 @@ A desktop app for Windows, macOS and Linux, built with [Godot 4](https://godoten
 
 ### 3. Skinning proposal
 
-- Rigstep computes starting weights from the skeleton and the mesh. A first version uses each vertex's distance to the nearest bones, followed by smoothing; a later version can add a heat-diffusion method like Blender's automatic weights.
+- Rigstep computes starting weights from the skeleton and the mesh. A first version uses each vertex's distance to the nearest bones, followed by smoothing; a later version can add a heat-diffusion method like Blender's automatic weights. Automatic weight values are kept seperate from later hand-painted ones so moving a bone only edits these automatic weights.
 - Models made of several separate parts (body, armour, hair) are handled per part, so a sword does not get weights from the hand's neighbours.
 
 ### 4. Refinement
 
 - **Pose test:** grab any bone and drag it to see the mesh deform. A test animation (walk cycle, wave, crouch) plays on the current rig to show problems in motion. Test poses never change the skeleton itself.
-- **Reposition:** move joints relative to the model at any time; weights follow unless they were painted by hand.
-- **Weight painting:** select a bone, then paint its influence with a brush (add, subtract, smooth) or select an area with a lasso and set its weight with a slider. A heat-map colours the mesh by the selected bone's influence. Painting mirrors to the other side by default.
+- **Reposition:** with the reposition you can move a bone without directly moving the mesh, like in Fitting and Editing, but automatic weigths follow the bone. A bone move is detected relative to its previous position. That way, if the skeleton has been posed and the bone then moved, the change applies to the unposed skeleton.
+- **Weight painting:** select a bone, then paint its influence with a brush (add, subtract, smooth) or select an area with a lasso and set its weight with a slider. A heat-map colours the mesh by the selected bone's influence. Painting mirrors to the other side by default. A single paint-stroke must always follow the vertice-connections, this to prevent accidentally painting a distant part of the mesh. The paint tool informs the user of the layout of the mesh area by pre-colouring the "hover area". The hover area is found by taking the vertex the app thinks the mouse is over, then expanding from that following the vertice-connections. The pre-colouring uses a colour not used in the weight painting and fades away for every vertex connection it hops. To account for dense vs low poly meshes, the amount of connections the hover area covers should be configurable in the UI.
 - **Undo** for every step, including weight strokes.
 
 ### 5. Export
 
 - glTF or GLB with mesh, skeleton and weights, ready for Godot, Unity, Unreal Engine or Three.js.
+- Every bone of the skeleton is exported as a skin joint, including end bones without weights (such as fingertips and the top of the head). Godot 4.7.2's own glTF export writes those end bones as plain nodes, so Rigstep has to correct this to keep the skeleton identical to its template.
 - Rigstep's own project file keeps the source model, template choice and painted weights, so a rig can be reopened and changed.
 
 ## Controls
