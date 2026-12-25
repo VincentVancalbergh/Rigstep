@@ -85,7 +85,13 @@ jobs:
 
       - name: Build
         if: steps.changes.outputs.count != '0'
+        env:
+          VERSION: ${{ steps.changes.outputs.version }}
         run: |
+          # The exports take their version from the project settings.
+          sed -i "s|^config/version=.*|config/version=\"$VERSION\"|" project.godot
+          grep -qF "config/version=\"$VERSION\"" project.godot
+
           mkdir -p build/windows build/linux build/macos build/release
           godot --headless --path . --export-release Windows
           godot --headless --path . --export-release Linux
