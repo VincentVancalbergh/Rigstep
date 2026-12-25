@@ -24,6 +24,8 @@ const SIDES := [["Left", "Right", false], ["left", "right", false], ["_l", "_r",
 var joint_positions: PackedVector3Array
 ## How far the user rolled every bone around its own length, in radians.
 var bone_rolls: PackedFloat32Array
+## How far automatic weights let every bone reach, where 1 is normal.
+var bone_reaches: PackedFloat32Array
 
 ## True while the model uses the weights that came with the file. Those are kept
 ## when joints move, like weights that were painted by hand.
@@ -91,6 +93,7 @@ func clear() -> void:
 	_template.clear()
 	unweighted_bones.clear()
 	bone_rolls.clear()
+	bone_reaches.clear()
 	_ring_bone = -1
 	rings.hide()
 	keeps_weights = false
@@ -159,6 +162,13 @@ func roll_bone(bone: int, angle: float, mirror: bool) -> void:
 	if mirror and twin >= 0:
 		rolls[twin] = -rolls[bone]
 	set_bone_rolls(rolls)
+
+
+func set_bone_reach(bone: int, reach: float, mirror: bool) -> void:
+	bone_reaches[bone] = reach
+	var twin := get_twin(bone)
+	if mirror and twin >= 0:
+		bone_reaches[twin] = reach
 
 
 ## Turns a joint in the current pose, together with everything below it.
@@ -304,6 +314,7 @@ func _add_joint(bone: int) -> void:
 	joints.add_child(joint)
 	joint.grabbed.connect(joint_grabbed.emit)
 	bone_rolls.append(0.0)
+	bone_reaches.append(1.0)
 
 
 func _on_ring_grabbed(ring: RotationRing) -> void:

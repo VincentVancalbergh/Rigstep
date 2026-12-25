@@ -33,22 +33,42 @@ var _seen_positions: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFl
 var _cell_nodes: PackedInt32Array
 var _links: Array[PackedInt32Array] = []
 var _lengths: Array[PackedFloat32Array] = []
+# The same links in one row, because threads slow each other down when they
+# read many small arrays. The links of a node start at its number in the first.
+var _flat_starts: PackedInt32Array
+var _flat_links: PackedInt32Array
+var _flat_lengths: PackedFloat32Array
 
 
 ## Where a bone enters the graph.
 class Entry:
 	var nodes := PackedInt32Array()
 	var distances := PackedFloat32Array()
+	## How far along the bone every node is seen from.
+	var positions := PackedFloat32Array()
 	## The part of the bone that is inside the model.
 	var start := Vector3.INF
 	var end := Vector3.INF
+	## The distance from the bone to the surface around it.
+	var thickness := 0.0
+
+	var _direction := Vector3.ZERO
+	var _gaps := PackedFloat32Array()
 
 	func is_inside() -> bool:
 		return not nodes.is_empty()
 
-	func add(node: int, distance: float) -> void:
+	func add(node: int, distance: float, sample: Vector3) -> void:
 		nodes.append(node)
 		distances.append(distance)
+		positions.append(sample.distance_to(start))
+
+
+## The way from bones to every node.
+class Travel:
+	var distances := PackedFloat64Array()
+	## How far along the bone the way starts.
+	var positions := PackedFloat32Array()
 
 
 ## Prepares the graph. [param triangles] has three points per triangle, and
@@ -58,11 +78,13 @@ func build(points: PackedVector3Array, triangles: PackedInt32Array, neighbours: 
 	_triangles = triangles
 	_neighbours = neighbours
 	_link_points()
+	_flatten()
 	if triangles.is_empty():
 		return
 	_create_grid()
 	run_parallel(_scan_axis, 3)
 	_link_cells()
+	_flatten()
 
 
 ## Finds the nodes that can be seen from the part of a bone inside the model.
@@ -70,22 +92,31 @@ func find_entry(start: Vector3, end: Vector3) -> Entry:
 	var entry := Entry.new()
 	if cell_size == 0.0:
 		return entry
+	entry._direction = start.direction_to(end)
 	var steps := maxi(ceili(start.distance_to(end) / cell_size), 1)
 	for i in steps + 1:
 		var sample := start.lerp(end, float(i) / steps)
 		if _enter_at(sample, entry):
-			if entry.start == Vector3.INF:
-				entry.start = sample
 			entry.end = sample
+	if not entry._gaps.is_empty():
+		entry._gaps.sort()
+		entry.thickness = entry._gaps[entry._gaps.size() / 2]
 	return entry
 
 
-## Returns the distance from the entries to every node. Nodes further than
-## their value in [param limits] are not explored, and stay at INF.
-func measure(entries: Array[Entry], limits := PackedFloat32Array()) -> PackedFloat32Array:
-	var distances := PackedFloat32Array()
+## Finds the shortest way from the entries to every node. The distance of nodes
+## that cannot be reached is INF.
+func measure(entries: Array[Entry]) -> Travel:
+	var starts := _flat_starts
+	var links := _flat_links
+	var lengths := _flat_lengths
+	# Not rounded to 32 bits: then a way could seem shorter than itself, and the
+	# same nodes would be visited over and over.
+	var distances := PackedFloat64Array()
 	distances.resize(_links.size())
 	distances.fill(INF)
+	var positions := PackedFloat32Array()
+	positions.resize(_links.size())
 	# Nodes wait in buckets of similar distance, which saves sorting them.
 	var width := maxf(cell_size * 0.5, 0.000001)
 	var buckets: Array[PackedInt32Array] = []
@@ -94,6 +125,7 @@ func measure(entries: Array[Entry], limits := PackedFloat32Array()) -> PackedFlo
 			var node := entry.nodes[i]
 			if entry.distances[i] < distances[node]:
 				distances[node] = entry.distances[i]
+				positions[node] = entry.positions[i]
 				_put(buckets, int(entry.distances[i] / width), node)
 	var current := 0
 	while current < buckets.size():
@@ -105,15 +137,12 @@ func measure(entries: Array[Entry], limits := PackedFloat32Array()) -> PackedFlo
 			var distance := distances[node]
 			if int(distance / width) != current:
 				continue # It was reached by a shorter way in the meantime.
-			if not limits.is_empty() and distance > limits[node]:
-				continue
-			var links := _links[node]
-			var lengths := _lengths[node]
-			for i in links.size():
+			for i in range(starts[node], starts[node + 1]):
 				var other := links[i]
 				var total := distance + lengths[i]
 				if total < distances[other]:
 					distances[other] = total
+					positions[other] = positions[node]
 					var slot := int(total / width)
 					if slot == current:
 						bucket.append(other)
@@ -121,12 +150,15 @@ func measure(entries: Array[Entry], limits := PackedFloat32Array()) -> PackedFlo
 						_put(buckets, slot, other)
 		buckets[current] = PackedInt32Array()
 		current += 1
-	return distances
+	var travel := Travel.new()
+	travel.distances = distances
+	travel.positions = positions
+	return travel
 
 
 ## Attaches separate parts that no bone reaches, such as armour, to the parts
 ## that they lie on. Returns false when there is nothing left to attach.
-func bridge(distances: PackedFloat32Array) -> bool:
+func bridge(distances: PackedFloat64Array) -> bool:
 	var reached := {}
 	var lost := PackedInt32Array()
 	for point in _points.size():
@@ -152,6 +184,8 @@ func bridge(distances: PackedFloat32Array) -> bool:
 			if others[i] >= 0 and gaps[i] <= smallest * 1.5 + cell_size * 0.1:
 				_link(part[i], others[i], gaps[i])
 				found = true
+	if found:
+		_flatten()
 	return found
 
 
@@ -175,6 +209,16 @@ func _link_points() -> void:
 			lengths.append(_points[point].distance_to(_points[other]))
 		_links[point] = _neighbours[point].duplicate()
 		_lengths[point] = lengths
+
+
+func _flatten() -> void:
+	_flat_starts = PackedInt32Array([0])
+	_flat_links = PackedInt32Array()
+	_flat_lengths = PackedFloat32Array()
+	for node in _links.size():
+		_flat_links.append_array(_links[node])
+		_flat_lengths.append_array(_lengths[node])
+		_flat_starts.append(_flat_links.size())
 
 
 func _create_grid() -> void:
@@ -389,6 +433,8 @@ func _enter_at(sample: Vector3, entry: Entry) -> bool:
 		votes += 1 if depth > 0 else 0
 	if votes < 2:
 		return false
+	if entry.start == Vector3.INF:
+		entry.start = sample
 
 	for axis in 3:
 		var hits := hits_per_axis[axis]
@@ -414,7 +460,10 @@ func _enter_triangle(sample: Vector3, axis: int, hit: Vector3, entry: Entry) -> 
 	spot[axis] = hit.x
 	for corner in 3:
 		var point := _triangles[int(hit.z) * 3 + corner]
-		entry.add(point, sample.distance_to(spot) + spot.distance_to(_points[point]))
+		entry.add(point, sample.distance_to(spot) + spot.distance_to(_points[point]), sample)
+	# Lines that run along the bone say nothing about its thickness.
+	if absf(entry._direction[axis]) < 0.8:
+		entry._gaps.append((spot - sample).slide(entry._direction).length() if entry._direction != Vector3.ZERO else sample.distance_to(spot))
 
 
 # Enters the cells around the sample that are not behind a surface.
@@ -442,7 +491,7 @@ func _enter_cells(sample: Vector3, entry: Entry) -> void:
 				blocked = true
 				break
 		if not blocked:
-			entry.add(_cell_nodes[cell], sample.distance_to(center))
+			entry.add(_cell_nodes[cell], sample.distance_to(center), sample)
 
 
 # --- Separate parts ---

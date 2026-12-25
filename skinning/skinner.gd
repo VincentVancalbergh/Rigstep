@@ -6,6 +6,8 @@ signal finished
 
 var _busy := false
 var _again := false
+# Keeps the distances, so other reaches do not have to measure them again.
+var _solver: AutoWeights
 
 
 func is_busy() -> bool:
@@ -15,6 +17,26 @@ func is_busy() -> bool:
 ## Computes the weights on a worker thread and shows the skinned model when
 ## they are done. A call while busy starts over with the latest joints.
 func skin(model: Model, rig: Rig) -> void:
+	_solver = null
+	_run(model, rig)
+
+
+## Computes the weights again for other reaches, while the joints are the same.
+func reweigh(model: Model, rig: Rig) -> void:
+	_run(model, rig)
+
+
+## True when there are automatic weights that [method reweigh] can change.
+func can_reweigh() -> bool:
+	return _solver != null
+
+
+## Call this when the skeleton is removed.
+func forget() -> void:
+	_solver = null
+
+
+func _run(model: Model, rig: Rig) -> void:
 	if _busy:
 		_again = true
 		return
@@ -22,8 +44,12 @@ func skin(model: Model, rig: Rig) -> void:
 	var solver: AutoWeights
 	while true:
 		_again = false
-		solver = _collect(model, rig)
-		var task := WorkerThreadPool.add_task(solver.solve)
+		var is_measured := _solver != null
+		if not is_measured:
+			_solver = _collect(model, rig)
+		solver = _solver
+		solver.set_reaches(rig.bone_reaches)
+		var task := WorkerThreadPool.add_task(solver.weigh if is_measured else solver.solve)
 		while not WorkerThreadPool.is_task_completed(task):
 			await get_tree().process_frame
 		WorkerThreadPool.wait_for_task_completion(task)

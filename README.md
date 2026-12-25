@@ -52,6 +52,9 @@ A desktop app for Windows, macOS and Linux, built with [Godot 4](https://godoten
 
 - Rigstep computes starting weights from the skeleton and the mesh. The first version uses each vertex's distance to the nearest bones, followed by smoothing. The distance is how far it is to travel through the inside of the model and along its surface, not a straight line through the air. That way a hand does not pull at the clothes or wings next to it. A bone that sticks out of the model gets in through its parent bone. Where two parts are really fused together, such as a hand that is one surface with a pocket, the weights can still cross. A later version can add a heat-diffusion method like Blender's automatic weights. Automatic weight values are kept seperate from later hand-painted ones so moving a bone only edits these automatic weights.
 - Models made of several separate parts (body, armour, hair) are handled per part, so a sword does not get weights from the hand's neighbours. A part that no bone runs through, such as a belt or an armour plate, follows what it lies on.
+- What lies behind the joint of a bone counts as further away. So an upper arm does not pull at the ribs through the armpit.
+- **Reach:** a slider sets how far the selected bone reaches out over the model, from 10% to 200%. The weights change right away, also in a test pose. For example, less reach for the lower arm gives the elbow more to the upper arm. The other side follows when mirroring is on. The slider only works for weights that Rigstep computed, not for weights that came with the file.
+- **Show Weights** colours the model by the influence of the selected bone: grey for none, then from blue for a little to red for completely.
 
 ### 4. Refinement
 
@@ -119,7 +122,7 @@ This README is the specification. A first slice is built:
 - import of glTF and GLB, with the choice to use an existing skeleton and its weights,
 - the camera controls for mouse and keyboard,
 - a humanoid skeleton with Godot's bone names, with joint dragging, mirroring and undo,
-- automatic weights, computed again when a joint moves,
+- automatic weights, computed again when a joint moves, with a view of the weights and a reach for every bone,
 - bone roll, with a ring around the selected joint,
 - a test pose, by dragging joints or turning them with rings,
 - export to glTF and GLB.

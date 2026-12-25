@@ -4,11 +4,12 @@ extends RefCounted
 ## smooths them along the edges of the mesh.
 ##
 ## The distance is the way to travel through the model. That way a hand does not
-## pull at the clothes next to it.
+## pull at the clothes next to it. What lies behind the joint of a bone counts as
+## further away, so an upper arm does not pull at the ribs.
 ##
 ## Collect everything from the scene with [method add_bone] and
-## [method add_mesh] first. [method solve] does not touch the scene, so it can
-## run on a worker thread.
+## [method add_mesh] first. [method solve] and [method weigh] do not touch the
+## scene, so they can run on a worker thread.
 
 ## Godot and glTF store four bones per vertex.
 const INFLUENCES := 4
@@ -21,8 +22,22 @@ const MIN_WEIGHT := 0.02
 const DETOUR_TOLERANCE := 1.2
 ## The same, as a number of cells of the graph.
 const DETOUR_SLACK := 2.0
+## How much further away a bone counts for what lies behind its joint, such as
+## the ribs for an upper arm.
+const BEHIND_JOINT := 1.0
+## Where that starts and where it is complete, in times the thickness of the
+## limb around the bone: how far the point is from the bone...
+const BEHIND_FROM := 1.3
+const BEHIND_TO := 2.2
+## ...and how far along the bone the way to it starts. An armpit is lower than
+## the joint, so this is not right at the start.
+const JOINT_FROM := 1.5
+const JOINT_TO := 3.0
 const POINTS_PER_TASK := 1000
 
+## How far every added bone reaches, where 1 is normal. After a change, only
+## [method weigh] has to run again.
+var reaches: PackedFloat32Array
 ## One entry per surface, in the order in which the meshes were added.
 var surface_bones: Array[PackedInt32Array] = []
 var surface_weights: Array[PackedFloat32Array] = []
@@ -34,7 +49,8 @@ var _parents: PackedInt32Array
 
 var _graph := TravelGraph.new()
 var _entries: Array[TravelGraph.Entry] = []
-var _limits: PackedFloat32Array
+# For every bone inside the model, the way to every point.
+var _travels: Array[TravelGraph.Travel] = []
 # For every bone, the distance to every point.
 var _distances: Array[PackedFloat32Array] = []
 var _weights: Array[Dictionary] = []
@@ -54,6 +70,13 @@ func add_bone(bone: int, start: Vector3, end: Vector3, parent: int) -> void:
 	_starts.append(start)
 	_ends.append(end)
 	_parents.append(_bones.find(parent))
+	reaches.append(1.0)
+
+
+## Takes the reach of every bone of the rig, by its number.
+func set_reaches(rig_reaches: PackedFloat32Array) -> void:
+	for i in _bones.size():
+		reaches[i] = rig_reaches[_bones[i]]
 
 
 func add_mesh(mesh: Mesh, transform: Transform3D) -> void:
@@ -72,6 +95,12 @@ func add_mesh(mesh: Mesh, transform: Transform3D) -> void:
 func solve() -> void:
 	_connect_points()
 	_measure_bones()
+	weigh()
+
+
+## Turns the distances into weights.
+func weigh() -> void:
+	_weights = []
 	_weights.resize(_points.size())
 	_run_in_parts(_weigh_points)
 	for i in SMOOTH_PASSES:
@@ -122,16 +151,19 @@ func _connect_pair(a: int, b: int) -> void:
 func _measure_bones() -> void:
 	for i in _bones.size():
 		_entries.append(_graph.find_entry(_starts[i], _ends[i]))
-	var nearest := _graph.measure(_entries)
+	var nearest := _graph.measure(_entries).distances
 	while _graph.bridge(nearest):
-		nearest = _graph.measure(_entries)
-	# Bones much further than the nearest one get no weight, so skip those.
-	var reach := pow(MIN_WEIGHT, -1.0 / FALLOFF) * DETOUR_TOLERANCE
-	_limits.resize(nearest.size())
-	for i in nearest.size():
-		_limits[i] = nearest[i] * reach + _graph.cell_size * DETOUR_SLACK * 2.0
+		nearest = _graph.measure(_entries).distances
+	_travels.resize(_bones.size())
+	TravelGraph.run_parallel(_travel_from, _bones.size())
 	_distances.resize(_bones.size())
 	TravelGraph.run_parallel(_measure_bone, _bones.size())
+	_travels.clear()
+
+
+func _travel_from(i: int) -> void:
+	if _entries[i].is_inside():
+		_travels[i] = _graph.measure([_entries[i]])
 
 
 # The straight distance to every point, made longer by the same factor as the
@@ -144,13 +176,19 @@ func _measure_bone(i: int) -> void:
 		inside = _parents[inside]
 	if inside >= 0:
 		var entry := _entries[inside]
-		var travel := _graph.measure([entry], _limits)
+		var travel := _travels[inside]
+		var travelled := travel.distances
+		var positions := travel.positions
+		var has_joint := _parents[inside] >= 0 and entry.start.distance_to(entry.end) > entry.thickness * 1.5
 		var straight := _get_straight_distances(entry.start, entry.end)
 		var slack := _graph.cell_size * DETOUR_SLACK
 		for point in distances.size():
-			var detour := (travel[point] - slack) / (straight[point] * DETOUR_TOLERANCE)
-			if detour > 1.0:
-				distances[point] *= detour
+			var detour := maxf((travelled[point] - slack) / (straight[point] * DETOUR_TOLERANCE), 1.0)
+			if has_joint:
+				var far := smoothstep(BEHIND_FROM, BEHIND_TO, travelled[point] / entry.thickness)
+				var along := smoothstep(JOINT_FROM, JOINT_TO, positions[point] / entry.thickness)
+				detour *= 1.0 + BEHIND_JOINT * far * (1.0 - along)
+			distances[point] *= detour
 	_distances[i] = distances
 
 
@@ -172,16 +210,17 @@ func _weigh_points(first: int, end: int) -> void:
 	var nearest := PackedFloat32Array()
 	nearest.resize(count)
 	nearest.fill(INF)
-	for distances in _distances:
+	for bone in _bones.size():
+		var distances := _distances[bone]
 		for i in count:
-			nearest[i] = minf(nearest[i], distances[first + i])
+			nearest[i] = minf(nearest[i], distances[first + i] / reaches[bone])
 	var weights: Array[Dictionary] = []
 	for i in count:
 		weights.append({})
 	for bone in _bones.size():
 		var distances := _distances[bone]
 		for i in count:
-			var distance := distances[first + i]
+			var distance := distances[first + i] / reaches[bone]
 			if is_finite(distance):
 				var weight := pow(nearest[i] / distance, FALLOFF)
 				if weight > MIN_WEIGHT:
@@ -197,7 +236,7 @@ func _get_straight_weights(point: Vector3) -> Dictionary:
 	var distances := PackedFloat32Array()
 	var nearest := INF
 	for i in _bones.size():
-		distances.append(_get_straight_distance(point, _starts[i], _ends[i]))
+		distances.append(_get_straight_distance(point, _starts[i], _ends[i]) / reaches[i])
 		nearest = minf(nearest, distances[i])
 	var weights := {}
 	for i in _bones.size():
@@ -250,6 +289,8 @@ func _strongest(weights: Dictionary) -> Dictionary:
 
 
 func _write_surfaces() -> void:
+	surface_bones.clear()
+	surface_weights.clear()
 	for points in _surface_points:
 		var bones := PackedInt32Array()
 		var values := PackedFloat32Array()

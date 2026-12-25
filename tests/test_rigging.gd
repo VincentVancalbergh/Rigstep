@@ -54,6 +54,7 @@ func _initialize() -> void:
 	_check(_get_weights(rig) != before, "weights follow a moved joint")
 
 	_check_skinned_roll(main)
+	await _check_reach(main)
 	_check_test_pose(main)
 	_check_export(rig)
 	await _check_existing_skeleton(main, folder)
@@ -82,6 +83,14 @@ func _check_travel_weights() -> void:
 	solver.solve()
 	# Higher up, the arm is attached to the body.
 	_check(_get_extreme_weight(solver, 0, BODY, 6.5) > 0.95, "an arm does not pull at the body next to it")
+	_check(_get_extreme_weight(solver, 0, BODY, 8.0) > 0.85, "an arm hardly pulls at the body below its joint")
+	var arm_weight := _get_extreme_weight(solver, 1, ARM, 10.0)
+	solver.reaches[ARM] = 0.5
+	solver.weigh()
+	_check(_get_extreme_weight(solver, 1, ARM, 10.0) < arm_weight, "a bone with less reach gets less weight")
+	solver.reaches[ARM] = 1.0
+	solver.weigh()
+	_check(is_equal_approx(_get_extreme_weight(solver, 1, ARM, 10.0), arm_weight), "the normal reach gives the old weights back")
 	_check(_get_extreme_weight(solver, 1, BODY, 7.0, true) < 0.05, "the body does not pull at the arm")
 	_check(_get_extreme_weight(solver, 3, BODY, 8.0) > 0.95, "a loose plate follows what it lies on")
 
@@ -217,6 +226,35 @@ func _check_undo_steps(main: Node, bone: int) -> void:
 	_check(rig.bone_rolls == rolls[1], "the first roll can be redone")
 	main._get_history().redo()
 	_check(rig.bone_rolls == rolls[2], "the second roll can be redone")
+
+
+func _check_reach(main: Node) -> void:
+	var rig: Rig = main.get_node("Rig")
+	var skinner: Skinner = main.get_node("Skinner")
+	var slider: HSlider = main.get_node("%Reach")
+	var left := rig.find_bone("LeftLowerArm")
+	var right := rig.find_bone("RightLowerArm")
+	main._select(rig.get_joint(rig.find_bone("LeftEye")))
+	_check(not slider.editable, "a bone without weights has no reach")
+	main._select(rig.get_joint(left))
+	_check(slider.editable, "the reach of a bone can be changed")
+	var mesh_instance: MeshInstance3D = rig.meshes.get_child(0)
+	_check(mesh_instance.get_surface_override_material(0) != null, "the weights of the selected bone show")
+	main.get_node("%ShowWeights").button_pressed = false
+	_check(mesh_instance.get_surface_override_material(0) == null, "the weights can be hidden")
+	main.get_node("%ShowWeights").button_pressed = true
+
+	var weights := _get_weights(rig)
+	slider.drag_started.emit()
+	slider.value = 50
+	await skinner.finished
+	slider.drag_ended.emit(true)
+	_check(_get_weights(rig) != weights, "the reach changes the weights")
+	_check(is_equal_approx(rig.bone_reaches[right], 0.5), "the other side reaches as far")
+	_check(rig.meshes.get_child(0).get_surface_override_material(0) != null, "the new weights show")
+	main._get_history().undo()
+	await skinner.finished
+	_check(_get_weights(rig) == weights and slider.value == 100, "the reach can be undone")
 
 
 func _check_test_pose(main: Node) -> void:

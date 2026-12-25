@@ -1,4 +1,4 @@
-[gd_scene load_steps=13 format=3]
+[gd_scene load_steps=15 format=3]
 
 [ext_resource type="Script" path="res://main/main.gd" id="1"]
 [ext_resource type="PackedScene" path="res://camera/fly_camera.tscn" id="2"]
@@ -6,6 +6,8 @@
 [ext_resource type="PackedScene" path="res://rig/rig.tscn" id="4"]
 [ext_resource type="Script" path="res://skinning/skinner.gd" id="5"]
 [ext_resource type="Shader" path="res://main/grid.gdshader" id="6"]
+[ext_resource type="Script" path="res://skinning/weight_view.gd" id="7"]
+[ext_resource type="Material" path="res://skinning/weight_view.material.tres" id="8"]
 
 [sub_resource type="ProceduralSkyMaterial" id="sky_material"]
 sky_top_color = Color(0.2, 0.22, 0.26, 1)
@@ -51,6 +53,10 @@ mesh = SubResource("grid")
 
 [node name="Skinner" type="Node" parent="."]
 script = ExtResource("5")
+
+[node name="WeightView" type="Node" parent="."]
+script = ExtResource("7")
+material = ExtResource("8")
 
 [node name="UI" type="CanvasLayer" parent="."]
 
@@ -116,6 +122,14 @@ tooltip_text = "Let Rigstep decide which bones move which parts of the model."
 focus_mode = 0
 text = "Compute Weights"
 
+[node name="ShowWeights" type="CheckBox" parent="UI/Layout/Toolbar/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Color the model by how much it follows the selected bone, from blue for a little to red for completely."
+focus_mode = 0
+button_pressed = true
+text = "Show Weights"
+
 [node name="TestPose" type="CheckBox" parent="UI/Layout/Toolbar/Buttons"]
 unique_name_in_owner = true
 layout_mode = 2
@@ -138,13 +152,49 @@ size_flags_vertical = 3
 mouse_filter = 2
 alignment = 2
 
-[node name="Bones" type="Tree" parent="UI/Layout/Middle"]
-unique_name_in_owner = true
+[node name="Side" type="VBoxContainer" parent="UI/Layout/Middle"]
 custom_minimum_size = Vector2(260, 0)
 layout_mode = 2
+theme_override_constants/separation = 0
+
+[node name="Bones" type="Tree" parent="UI/Layout/Middle/Side"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
 focus_mode = 0
 theme_override_constants/item_margin = 10
 hide_root = true
+
+[node name="ReachPanel" type="PanelContainer" parent="UI/Layout/Middle/Side"]
+layout_mode = 2
+
+[node name="Rows" type="VBoxContainer" parent="UI/Layout/Middle/Side/ReachPanel"]
+layout_mode = 2
+
+[node name="Labels" type="HBoxContainer" parent="UI/Layout/Middle/Side/ReachPanel/Rows"]
+layout_mode = 2
+
+[node name="Title" type="Label" parent="UI/Layout/Middle/Side/ReachPanel/Rows/Labels"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Reach"
+
+[node name="ReachValue" type="Label" parent="UI/Layout/Middle/Side/ReachPanel/Rows/Labels"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "100%"
+
+[node name="Reach" type="HSlider" parent="UI/Layout/Middle/Side/ReachPanel/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "How far the selected bone reaches out over the model. Only for weights that Rigstep computes."
+focus_mode = 0
+min_value = 10.0
+max_value = 200.0
+step = 5.0
+value = 100.0
+editable = false
+scrollable = false
 
 [node name="StatusBar" type="PanelContainer" parent="UI/Layout"]
 layout_mode = 2
@@ -184,9 +234,13 @@ cancel_button_text = "Start Without"
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/AddSkeleton" to="." method="_on_add_skeleton_pressed"]
 [connection signal="toggled" from="UI/Layout/Toolbar/Buttons/OnlySelected" to="." method="_on_only_selected_toggled"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/Skin" to="." method="_on_skin_pressed"]
+[connection signal="toggled" from="UI/Layout/Toolbar/Buttons/ShowWeights" to="." method="_on_show_weights_toggled"]
 [connection signal="toggled" from="UI/Layout/Toolbar/Buttons/TestPose" to="." method="_on_test_pose_toggled"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/Export" to="UI/ExportDialog" method="popup_centered_ratio"]
-[connection signal="item_selected" from="UI/Layout/Middle/Bones" to="." method="_on_bones_item_selected"]
+[connection signal="item_selected" from="UI/Layout/Middle/Side/Bones" to="." method="_on_bones_item_selected"]
+[connection signal="drag_ended" from="UI/Layout/Middle/Side/ReachPanel/Rows/Reach" to="." method="_on_reach_drag_ended"]
+[connection signal="drag_started" from="UI/Layout/Middle/Side/ReachPanel/Rows/Reach" to="." method="_on_reach_drag_started"]
+[connection signal="value_changed" from="UI/Layout/Middle/Side/ReachPanel/Rows/Reach" to="." method="_on_reach_value_changed"]
 [connection signal="confirmed" from="UI/SkeletonDialog" to="." method="_on_skeleton_dialog_confirmed"]
 [connection signal="file_selected" from="UI/ImportDialog" to="." method="import_model"]
 [connection signal="file_selected" from="UI/ExportDialog" to="." method="export_model"]

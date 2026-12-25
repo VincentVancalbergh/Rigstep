@@ -1,12 +1,15 @@
 extends Node3D
 ## Connects the toolbar and the mouse to the model and its rig.
 
+const COMPUTING := "Computing weights..."
+
 var _selected: Joint
 var _dragging := false
 var _ring: RotationRing
 var _positions_before_drag: PackedVector3Array
 var _rolls_before_drag: PackedFloat32Array
 var _pose_before_drag: Array[Transform3D]
+var _reaches_before_drag: PackedFloat32Array
 var _undo := UndoRedo.new()
 # Test poses never change the skeleton, so they have their own history.
 var _pose_undo := UndoRedo.new()
@@ -15,6 +18,7 @@ var _pose_undo := UndoRedo.new()
 @onready var model: Model = $Model
 @onready var rig: Rig = $Rig
 @onready var skinner: Skinner = $Skinner
+@onready var weight_view: WeightView = $WeightView
 
 
 func _ready() -> void:
@@ -85,6 +89,7 @@ func _remove_skeleton() -> void:
 	_ring = null
 	%TestPose.button_pressed = false
 	rig.clear()
+	skinner.forget()
 	%Bones.clear()
 	_undo.clear_history()
 
@@ -98,6 +103,7 @@ func _update_view() -> void:
 	%Skin.disabled = not rig.is_created() or skinner.is_busy()
 	%TestPose.disabled = not ready_to_use
 	%Export.disabled = not ready_to_use
+	_update_weights()
 
 
 func _focus() -> void:
@@ -168,6 +174,7 @@ func _select(joint: Joint) -> void:
 	_selected.selected = true
 	_update_shown_joints()
 	_update_rings()
+	_update_weights()
 	var item: TreeItem = %Bones.get_root()
 	while item and item.get_metadata(0) != joint.bone:
 		item = item.get_next_in_tree()
@@ -303,16 +310,62 @@ func _on_skin_pressed() -> void:
 
 func _compute_weights() -> void:
 	rig.keeps_weights = false
-	%Status.text = "Computing weights..."
+	%Status.text = COMPUTING
 	skinner.skin(model, rig)
 	_update_view()
+
+
+# Shows what the selected bone moves, and how far it reaches.
+func _update_weights() -> void:
+	var bone := _selected.bone if _selected else -1
+	weight_view.show_bone(rig, bone if %ShowWeights.button_pressed else -1)
+	%Reach.editable = bone >= 0 and not rig.keeps_weights and not rig.unweighted_bones.has(bone)
+	var reach := rig.bone_reaches[bone] if bone >= 0 else 1.0
+	%Reach.set_value_no_signal(reach * 100.0)
+	%ReachValue.text = "%d%%" % roundi(reach * 100.0)
+
+
+func _on_show_weights_toggled(_enabled: bool) -> void:
+	_update_weights()
+
+
+func _on_reach_drag_started() -> void:
+	_reaches_before_drag = rig.bone_reaches.duplicate()
+
+
+func _on_reach_value_changed(value: float) -> void:
+	rig.set_bone_reach(_selected.bone, value / 100.0, %Mirror.button_pressed)
+	%ReachValue.text = "%d%%" % roundi(value)
+	_reweigh()
+
+
+func _on_reach_drag_ended(_changed: bool) -> void:
+	if rig.bone_reaches == _reaches_before_drag:
+		return
+	_get_history().create_action("Change Reach")
+	_get_history().add_do_method(_set_reaches.bind(rig.bone_reaches.duplicate()))
+	_get_history().add_undo_method(_set_reaches.bind(_reaches_before_drag))
+	_get_history().commit_action(false)
+
+
+func _set_reaches(reaches: PackedFloat32Array) -> void:
+	rig.bone_reaches = reaches.duplicate()
+	_update_weights()
+	_reweigh()
+
+
+# The model stays visible, with its old weights until the new ones are ready.
+func _reweigh() -> void:
+	if skinner.can_reweigh():
+		skinner.reweigh(model, rig)
 
 
 func _on_skinner_finished() -> void:
 	_update_view()
 	if _is_dragging() and not %TestPose.button_pressed:
 		_show_unskinned()
-	%Status.text = "Weights are ready. Turn on Test Pose and drag a joint to try them."
+	if %Status.text == COMPUTING:
+		%Status.text = "Weights are ready. Turn on Test Pose and drag a joint to try them."
 
 
 func _on_test_pose_toggled(enabled: bool) -> void:
