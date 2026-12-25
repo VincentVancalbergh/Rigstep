@@ -43,7 +43,8 @@ A desktop app for Windows, macOS and Linux, built with [Godot 4](https://godoten
   - Unreal Engine (Mannequin),
   - Mixamo naming, so Mixamo animations can be retargeted.
 - **Import a skeleton** from another rigged glTF file.
-- **Fitting:** drag joints onto the model. A dropped joint lands inside the mesh, halfway between the front and back surface under the cursor, so it is always roughly in the right place. Mirroring is on by default: placing the left elbow also places the right one. Child joints move along with their parent; holding Shift leaves them where they are.
+- **Fitting:** drag joints onto the model. A dropped joint lands inside the mesh, halfway between the front and back surface under the cursor, so it is always roughly in the right place. Turning off Snap to Middle keeps the depth the joint already has, seen from the camera. That way joints such as the eyes can be moved to the front of the model from a side view. Mirroring is on by default: placing the left elbow also places the right one. Child joints move along with their parent; holding Shift leaves them where they are.
+- **Only Selected** hides every joint except the selected one and all joints below it, to work in crowded places such as the hands and the face. The bone list still shows the whole skeleton, to pick another joint.
 - **Editing:** add, remove, rename and re-parent bones; adjust bone roll with a handle instead of typing numbers.
 
 ### 3. Skinning proposal
@@ -83,7 +84,7 @@ Rigstep uses the conventions of game editors.
 |---|---|---|
 | Fly the camera | Hold right mouse button, mouse to look | Same |
 | Move while flying | W, A, S, D | Z, Q, S, D |
-| Down and up while flying | Q and E | A and E |
+| Up and down while flying | Space and C | Same |
 | Move faster while flying | Shift | Same |
 | Change the flying speed | Scroll wheel (when flying) | Same |
 | Move the focus point forward and back | Scroll wheel (when not flying) | Same |

@@ -91,6 +91,21 @@ focus_mode = 0
 button_pressed = true
 text = "Mirror"
 
+[node name="SnapToMiddle" type="CheckBox" parent="UI/Layout/Toolbar/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Put a dragged joint halfway between the front and the back of the model. Turn this off to keep its depth, for example to place the eyes."
+focus_mode = 0
+button_pressed = true
+text = "Snap to Middle"
+
+[node name="OnlySelected" type="CheckBox" parent="UI/Layout/Toolbar/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Show only the selected joint and the joints below it. Pick another joint in the list on the right."
+focus_mode = 0
+text = "Only Selected"
+
 [node name="Separator2" type="VSeparator" parent="UI/Layout/Toolbar/Buttons"]
 layout_mode = 2
 
@@ -166,6 +181,7 @@ cancel_button_text = "Start Without"
 [connection signal="finished" from="Skinner" to="." method="_on_skinner_finished"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/Import" to="UI/ImportDialog" method="popup_centered_ratio"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/AddSkeleton" to="." method="_on_add_skeleton_pressed"]
+[connection signal="toggled" from="UI/Layout/Toolbar/Buttons/OnlySelected" to="." method="_on_only_selected_toggled"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/Skin" to="." method="_on_skin_pressed"]
 [connection signal="toggled" from="UI/Layout/Toolbar/Buttons/TestPose" to="." method="_on_test_pose_toggled"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/Export" to="UI/ExportDialog" method="popup_centered_ratio"]

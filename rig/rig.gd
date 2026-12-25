@@ -178,13 +178,24 @@ func get_bone_end(bone: int) -> Vector3:
 	return start if parent < 0 else start + (start - joint_positions[parent]) * 0.7
 
 
+## Shows only the joint of [param bone] and all joints below it, or every joint
+## when it is -1. Hidden joints cannot be grabbed.
+func show_branch(bone: int) -> void:
+	for joint: Joint in joints.get_children():
+		var ancestor := joint.bone
+		while ancestor >= 0 and ancestor != bone:
+			ancestor = get_bone_parent(ancestor)
+		joint.visible = ancestor == bone
+	update_joints()
+
+
 ## Moves the handles to the current pose.
 func update_joints() -> void:
 	for joint: Joint in joints.get_children():
 		joint.position = get_bone_global_pose(joint.bone).origin
 		var parent := get_bone_parent(joint.bone)
 		# The root has no visible bone: it only marks the origin.
-		var has_line := parent >= 0 and get_bone_name(parent).to_lower() != "root"
+		var has_line := parent >= 0 and get_bone_name(parent).to_lower() != "root" and get_joint(parent).visible
 		joint.draw_bone_from(get_bone_global_pose(parent).origin if has_line else joint.position)
 
 

@@ -40,6 +40,8 @@ func _initialize() -> void:
 		if not rig.get_bone_global_rest(bone).origin.is_equal_approx(rig.joint_positions[bone]):
 			_check(false, "rest of %s matches its joint" % rig.get_bone_name(bone))
 
+	await _check_toggles(main)
+
 	skinner.skin(model, rig)
 	await skinner.finished
 	_check(rig.is_skinned(), "the model is skinned")
@@ -55,6 +57,41 @@ func _initialize() -> void:
 	main.free()
 	print("FAILED: %d" % _failures if _failures else "All tests passed.")
 	quit(1 if _failures else 0)
+
+
+func _check_toggles(main: Node) -> void:
+	var rig: Rig = main.get_node("Rig")
+	var camera: FlyCamera = main.get_node("FlyCamera")
+	var snap: CheckBox = main.get_node("%SnapToMiddle")
+	var only: CheckBox = main.get_node("%OnlySelected")
+	var original := rig.joint_positions.duplicate()
+	var hand := rig.find_bone("LeftHand")
+	var finger := rig.find_bone("LeftIndexDistal")
+
+	only.button_pressed = true
+	_check(rig.get_joint(hand).visible, "every joint shows while none is selected")
+	main._select(rig.get_joint(hand))
+	_check(rig.get_joint(hand).visible and rig.get_joint(finger).visible, "the selected joint and those below it show")
+	_check(not rig.get_joint(rig.find_bone("LeftLowerArm")).visible, "the parent of the selected joint is hidden")
+	_check(not rig.get_joint(rig.find_bone("RightHand")).visible, "the other side is hidden")
+	_check(not rig.get_joint(hand).bone_mesh.visible, "no bone runs to the hidden parent")
+	only.button_pressed = false
+	_check(rig.get_joint(rig.find_bone("Head")).visible, "every joint shows again")
+
+	# Drag the knee, which starts in front of the leg, straight from the front.
+	var knee := rig.find_bone("LeftLowerLeg")
+	rig.move_joint(knee, Vector3(0.11, 0.5, 0.3), true, true)
+	await physics_frame
+	await physics_frame
+	main._select(rig.get_joint(knee))
+	var mouse := camera.unproject_position(Vector3(0.11, 0.5, 0.3))
+	snap.button_pressed = false
+	main._drag_joint(mouse)
+	_check(absf(rig.joint_positions[knee].z - 0.3) < 0.001, "a joint keeps its depth without snapping")
+	snap.button_pressed = true
+	main._drag_joint(mouse)
+	_check(absf(rig.joint_positions[knee].z) < 0.05, "a joint snaps to the middle of the model")
+	rig.set_joint_positions(original)
 
 
 # Exports the rig, imports it again and keeps its skeleton.

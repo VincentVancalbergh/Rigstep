@@ -147,6 +147,7 @@ func _select(joint: Joint) -> void:
 		_selected.selected = false
 	_selected = joint
 	_selected.selected = true
+	_update_shown_joints()
 	var item: TreeItem = %Bones.get_root()
 	while item and item.get_metadata(0) != joint.bone:
 		item = item.get_next_in_tree()
@@ -154,6 +155,14 @@ func _select(joint: Joint) -> void:
 		item.uncollapse_tree()
 		item.select(0)
 		%Bones.scroll_to_item(item)
+
+
+func _on_only_selected_toggled(_enabled: bool) -> void:
+	_update_shown_joints()
+
+
+func _update_shown_joints() -> void:
+	rig.show_branch(_selected.bone if _selected and %OnlySelected.button_pressed else -1)
 
 
 func _on_joint_grabbed(joint: Joint) -> void:
@@ -172,9 +181,10 @@ func _drag_joint(mouse: Vector2) -> void:
 		if target != null:
 			rig.pose_joint(_selected.bone, target)
 		return
-	var inside: Variant = model.find_middle(from, direction)
-	if inside != null:
-		target = inside
+	if %SnapToMiddle.button_pressed:
+		var inside: Variant = model.find_middle(from, direction)
+		if inside != null:
+			target = inside
 	if target != null:
 		_show_unskinned()
 		rig.move_joint(_selected.bone, target, %Mirror.button_pressed, Input.is_action_pressed("move_alone"))
