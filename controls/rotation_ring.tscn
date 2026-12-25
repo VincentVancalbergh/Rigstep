@@ -1,7 +1,7 @@
 [gd_scene load_steps=5 format=3]
 
-[ext_resource type="Script" path="res://rig/rotation_ring.gd" id="1"]
-[ext_resource type="Material" path="res://rig/ring_hovered.material.tres" id="2"]
+[ext_resource type="Script" path="res://controls/rotation_ring.gd" id="1"]
+[ext_resource type="Material" path="res://controls/ring_hovered.material.tres" id="2"]
 
 [sub_resource type="TorusMesh" id="ring"]
 inner_radius = 0.96
@@ -15,14 +15,14 @@ outer_radius = 1.15
 rings = 32
 ring_segments = 8
 
-[node name="RotationRing" type="Area3D"]
-collision_layer = 2
+[node name="RotationRing" type="Area3D" node_paths=PackedStringArray("meshes")]
 collision_mask = 0
 monitoring = false
 monitorable = false
 script = ExtResource("1")
 hovered_material = ExtResource("2")
 grab_mesh = SubResource("grab")
+meshes = [NodePath("Mesh")]
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="."]
 
@@ -31,4 +31,5 @@ cast_shadow = 0
 mesh = SubResource("ring")
 
 [connection signal="input_event" from="." to="." method="_on_input_event"]
+[connection signal="mouse_entered" from="." to="." method="_on_mouse_entered"]
 [connection signal="mouse_exited" from="." to="." method="_on_mouse_exited"]

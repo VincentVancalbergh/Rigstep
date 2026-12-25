@@ -1,16 +1,11 @@
 class_name RotationRing
-extends Area3D
+extends DragHandle
 ## A ring the user can drag to turn something around the axis of the ring.
-
-signal grabbed(ring: RotationRing)
 
 # Below this, the ring is seen so much from the side that the mouse cannot
 # follow it around.
 const MIN_FACING := 0.35
-const RAY_LENGTH := 1000.0
 
-@export var material: Material
-@export var hovered_material: Material
 ## A little thicker than the visible ring, so it is easy to grab.
 @export var grab_mesh: Mesh
 
@@ -21,16 +16,10 @@ var _follows_circle := false
 var _last_direction := Vector3.ZERO
 var _turn_per_pixel := Vector2.ZERO
 
-@onready var mesh_instance: MeshInstance3D = $Mesh
-
 
 func _ready() -> void:
-	mesh_instance.material_override = material
+	super()
 	$CollisionShape3D.shape = grab_mesh.create_trimesh_shape()
-
-
-func get_axis() -> Vector3:
-	return global_basis.y.normalized()
 
 
 func start_drag(camera: Camera3D, mouse: Vector2) -> void:
@@ -71,30 +60,3 @@ func _get_direction(mouse: Vector2) -> Vector3:
 	var plane := Plane(_axis, global_position)
 	var hit: Variant = plane.intersects_ray(_camera.project_ray_origin(mouse), _camera.project_ray_normal(mouse))
 	return Vector3.ZERO if hit == null else (hit - global_position).normalized()
-
-
-# A ring can pass in front of a joint. Then the joint is what the user wants.
-func _find_joint(camera: Camera3D, mouse: Vector2) -> Joint:
-	var from := camera.project_ray_origin(mouse)
-	var to := from + camera.project_ray_normal(mouse) * RAY_LENGTH
-	var query := PhysicsRayQueryParameters3D.create(from, to, 0xFFFFFFFF & ~collision_layer)
-	query.collide_with_areas = true
-	query.collide_with_bodies = false
-	return get_world_3d().direct_space_state.intersect_ray(query).get("collider") as Joint
-
-
-func _on_input_event(camera: Node, event: InputEvent, _position: Vector3, _normal: Vector3, _shape: int) -> void:
-	if not event is InputEventMouse:
-		return
-	var joint := _find_joint(camera, event.position)
-	mesh_instance.material_override = material if joint else hovered_material
-	if event.is_action_pressed("select") and not Input.is_action_pressed("orbit"):
-		if joint:
-			joint.grabbed.emit(joint)
-		else:
-			start_drag(camera, event.position)
-			grabbed.emit(self)
-
-
-func _on_mouse_exited() -> void:
-	mesh_instance.material_override = material

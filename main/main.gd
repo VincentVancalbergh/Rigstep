@@ -2,10 +2,11 @@ extends Node3D
 ## Connects the toolbar and the mouse to the model and its rig.
 
 const COMPUTING := "Computing weights..."
+# The arrows are for small corrections, so they are slower than the mouse.
+const ARROW_SPEED := 0.25
 
 var _selected: Joint
 var _dragging := false
-var _ring: RotationRing
 var _positions_before_drag: PackedVector3Array
 var _rolls_before_drag: PackedFloat32Array
 var _pose_before_drag: Array[Transform3D]
@@ -19,10 +20,18 @@ var _pose_undo := UndoRedo.new()
 @onready var rig: Rig = $Rig
 @onready var skinner: Skinner = $Skinner
 @onready var weight_view: WeightView = $WeightView
+@onready var controls: JointControls = %JointControls
 
 
 func _ready() -> void:
 	_update_view()
+
+
+func _process(_delta: float) -> void:
+	controls.visible = _selected != null
+	if _selected:
+		var bone := _selected.bone
+		controls.show_joint(rig.joint_positions[bone], rig.get_bone_directions(bone), camera.global_basis, %TestPose.button_pressed)
 
 
 func _exit_tree() -> void:
@@ -34,11 +43,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and _dragging:
 		_drag_joint(event.position)
 	elif event.is_action_released("select") and _dragging:
-		_drop_joint()
-	elif event is InputEventMouseMotion and _ring:
-		_drag_ring(event.position)
-	elif event.is_action_released("select") and _ring:
-		_drop_ring()
+		_finish_drag()
 	elif event.is_action_pressed("focus"):
 		_focus()
 	elif event.is_action_pressed("toggle_mirror"):
@@ -50,7 +55,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _is_dragging() -> bool:
-	return _dragging or _ring != null
+	return _dragging or controls.is_dragging()
 
 
 func _get_history() -> UndoRedo:
@@ -66,6 +71,7 @@ func import_model(path: String) -> void:
 		%Status.text = "Could not import %s: %s." % [path.get_file(), error_string(error)]
 		return
 	_remove_skeleton()
+	controls.set_model_height(model.get_bounds().size.y)
 	_focus()
 	_update_view()
 	%Status.text = "Imported %s. Add a skeleton to continue." % path.get_file()
@@ -86,7 +92,6 @@ func export_model(path: String) -> void:
 func _remove_skeleton() -> void:
 	_selected = null
 	_dragging = false
-	_ring = null
 	%TestPose.button_pressed = false
 	rig.clear()
 	skinner.forget()
@@ -173,7 +178,7 @@ func _select(joint: Joint) -> void:
 	_selected = joint
 	_selected.selected = true
 	_update_shown_joints()
-	_update_rings()
+	rig.mark_roll(joint.bone)
 	_update_weights()
 	var item: TreeItem = %Bones.get_root()
 	while item and item.get_metadata(0) != joint.bone:
@@ -192,16 +197,11 @@ func _update_shown_joints() -> void:
 	rig.show_branch(_selected.bone if _selected and %OnlySelected.button_pressed else -1)
 
 
-func _update_rings() -> void:
-	rig.show_rings(_selected.bone if _selected else -1, %TestPose.button_pressed)
-
-
 func _on_joint_grabbed(joint: Joint) -> void:
 	_select(joint)
 	# The click arrives one physics frame late, so the button may be up again.
 	_dragging = Input.is_action_pressed("select")
-	_positions_before_drag = rig.joint_positions.duplicate()
-	_pose_before_drag = rig.get_pose()
+	_start_drag()
 
 
 func _drag_joint(mouse: Vector2) -> void:
@@ -222,17 +222,68 @@ func _drag_joint(mouse: Vector2) -> void:
 		rig.move_joint(_selected.bone, target, %Mirror.button_pressed, Input.is_action_pressed("move_alone"))
 
 
-func _drop_joint() -> void:
+func _on_controls_moved(axis: Vector3, pixels: float) -> void:
+	var from := rig.joint_positions[_selected.bone]
+	# As far as the mouse moves at the depth of the joint, times the speed.
+	var depth := maxf((from - camera.global_position).dot(-camera.global_basis.z), 0.01)
+	var pixel_size := 2.0 * depth * tan(deg_to_rad(camera.fov / 2.0)) / get_viewport().get_visible_rect().size.y
+	_move_exactly(from + axis * pixels * pixel_size * ARROW_SPEED)
+
+
+func _on_controls_position_entered(axis: int, value: float) -> void:
+	_start_drag()
+	var to := rig.joint_positions[_selected.bone]
+	to[axis] = value
+	_move_exactly(to)
+	# Clicking or holding the buttons of a field makes one step to undo.
+	_finish_drag("Enter %s of %s" % ["XYZ"[axis], _selected.name], UndoRedo.MERGE_ENDS)
+
+
+# Never snaps to the middle of the model, unlike dragging the joint itself.
+func _move_exactly(to: Vector3) -> void:
+	_show_unskinned()
+	rig.move_joint(_selected.bone, to, %Mirror.button_pressed, Input.is_action_pressed("move_alone"))
+	if not is_equal_approx(rig.joint_positions[_selected.bone].x, to.x):
+		%Status.text = "Mirror keeps %s in the middle. Turn Mirror off to move it along X." % _selected.name
+
+
+func _on_controls_turned(axis: Vector3, angle: float) -> void:
+	if %TestPose.button_pressed:
+		rig.turn_joint(_selected.bone, axis, angle, %Mirror.button_pressed)
+		return
+	_show_unskinned()
+	rig.roll_bone(_selected.bone, angle, %Mirror.button_pressed)
+	var degrees := roundi(rad_to_deg(rig.bone_rolls[_selected.bone]))
+	%Status.text = "Roll of %s: %d°" % [_selected.name, degrees]
+
+
+func _on_controls_drag_ended() -> void:
+	_finish_drag()
+
+
+# Remembers everything that a drag can change, to undo it later.
+func _start_drag() -> void:
+	_positions_before_drag = rig.joint_positions.duplicate()
+	_rolls_before_drag = rig.bone_rolls.duplicate()
+	_pose_before_drag = rig.get_pose()
+
+
+func _finish_drag(action := "Move Joint", merge_mode := UndoRedo.MERGE_DISABLE) -> void:
 	_dragging = false
 	if %TestPose.button_pressed:
 		_record_pose()
-		return
-	if rig.joint_positions == _positions_before_drag:
-		return
-	_undo.create_action("Move Joint")
-	_undo.add_do_method(_set_joints.bind(rig.joint_positions.duplicate()))
-	_undo.add_undo_method(_set_joints.bind(_positions_before_drag))
-	_undo.commit_action()
+	elif rig.bone_rolls != _rolls_before_drag:
+		_undo.create_action("Roll Bone")
+		_undo.add_do_method(_set_rolls.bind(rig.bone_rolls.duplicate()))
+		_undo.add_undo_method(_set_rolls.bind(_rolls_before_drag))
+		_undo.commit_action()
+	elif rig.joint_positions != _positions_before_drag:
+		_undo.create_action(action, merge_mode)
+		_undo.add_do_method(_set_joints.bind(rig.joint_positions.duplicate()))
+		_undo.add_undo_method(_set_joints.bind(_positions_before_drag))
+		_undo.commit_action()
+	else:
+		_update_view()
 
 
 func _set_joints(positions: PackedVector3Array) -> void:
@@ -244,37 +295,6 @@ func _set_joints(positions: PackedVector3Array) -> void:
 		_update_view()
 	elif rig.is_skinned() or skinner.is_busy():
 		_compute_weights()
-
-
-func _on_ring_grabbed(ring: RotationRing) -> void:
-	_ring = ring if Input.is_action_pressed("select") else null
-	_rolls_before_drag = rig.bone_rolls.duplicate()
-	_pose_before_drag = rig.get_pose()
-
-
-func _drag_ring(mouse: Vector2) -> void:
-	var angle := _ring.drag(mouse)
-	if %TestPose.button_pressed:
-		rig.turn_joint(_selected.bone, _ring.get_axis(), angle, %Mirror.button_pressed)
-		return
-	_show_unskinned()
-	rig.roll_bone(_selected.bone, angle, %Mirror.button_pressed)
-	var degrees := roundi(rad_to_deg(rig.bone_rolls[_selected.bone]))
-	%Status.text = "Roll of %s: %d°" % [rig.get_bone_name(_selected.bone), degrees]
-
-
-func _drop_ring() -> void:
-	_ring = null
-	if %TestPose.button_pressed:
-		_record_pose()
-		return
-	if rig.bone_rolls == _rolls_before_drag:
-		_update_view()
-		return
-	_undo.create_action("Roll Bone")
-	_undo.add_do_method(_set_rolls.bind(rig.bone_rolls.duplicate()))
-	_undo.add_undo_method(_set_rolls.bind(_rolls_before_drag))
-	_undo.commit_action()
 
 
 # Rolling a bone does not change which parts of the model it moves.
@@ -371,6 +391,5 @@ func _on_skinner_finished() -> void:
 func _on_test_pose_toggled(enabled: bool) -> void:
 	_pose_undo.clear_history()
 	rig.reset_pose()
-	_update_rings()
 	if enabled:
-		%Status.text = "Drag a joint or one of its rings to bend the model. Turn off Test Pose to go back."
+		%Status.text = "Drag a joint, or a ring in the corner, to bend the model. Turn off Test Pose to go back."

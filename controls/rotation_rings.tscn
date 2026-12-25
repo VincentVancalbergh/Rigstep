@@ -1,10 +1,10 @@
 [gd_scene load_steps=7 format=3]
 
-[ext_resource type="Script" path="res://rig/rotation_rings.gd" id="1"]
-[ext_resource type="PackedScene" path="res://rig/rotation_ring.tscn" id="2"]
-[ext_resource type="Material" path="res://rig/ring_roll.material.tres" id="3"]
-[ext_resource type="Material" path="res://rig/ring_x.material.tres" id="4"]
-[ext_resource type="Material" path="res://rig/ring_z.material.tres" id="5"]
+[ext_resource type="Script" path="res://controls/rotation_rings.gd" id="1"]
+[ext_resource type="PackedScene" path="res://controls/rotation_ring.tscn" id="2"]
+[ext_resource type="Material" path="res://controls/ring_roll.material.tres" id="3"]
+[ext_resource type="Material" path="res://controls/ring_x.material.tres" id="4"]
+[ext_resource type="Material" path="res://controls/ring_z.material.tres" id="5"]
 
 [sub_resource type="SphereMesh" id="dot"]
 radius = 0.12
@@ -13,7 +13,6 @@ radial_segments = 16
 rings = 8
 
 [node name="RotationRings" type="Node3D"]
-visible = false
 script = ExtResource("1")
 
 [node name="Roll" parent="." instance=ExtResource("2")]

@@ -46,7 +46,8 @@ A desktop app for Windows, macOS and Linux, built with [Godot 4](https://godoten
 - **Fitting:** drag joints onto the model. A dropped joint lands inside the mesh, halfway between the front and back surface under the cursor, so it is always roughly in the right place. Turning off Snap to Middle keeps the depth the joint already has, seen from the camera. That way joints such as the eyes can be moved to the front of the model from a side view. Mirroring is on by default: placing the left elbow also places the right one. Child joints move along with their parent; holding Shift leaves them where they are.
 - **Only Selected** hides every joint except the selected one and all joints below it, to work in crowded places such as the hands and the face. The bone list still shows the whole skeleton, to pick another joint.
 - **Editing:** add, remove, rename and re-parent bones; adjust bone roll with a handle instead of typing numbers.
-- **Bone roll:** a green ring around the selected joint rolls its bone around its own length. The dot on the ring shows which way the bone faces, and the status bar shows the angle. Rolling moves no joints and keeps the weights. With mirroring on, the bone on the other side rolls the opposite way.
+- **Joint controls:** a panel in the corner of the screen, for small corrections to the selected joint. Three arrows move it along X, Y and Z, and three fields take exact numbers. They never snap to the middle of the model, whatever Snap to Middle says. Mirroring, Shift and undo work as when dragging the joint itself. The panel is seen from the same side as the model.
+- **Bone roll:** the green ring in the joint controls rolls the bone of the selected joint around its own length. A green dot next to the joint itself shows which way the bone faces, and the status bar shows the angle. Rolling moves no joints and keeps the weights. With mirroring on, the bone on the other side rolls the opposite way.
 
 ### 3. Skinning proposal
 
@@ -58,7 +59,7 @@ A desktop app for Windows, macOS and Linux, built with [Godot 4](https://godoten
 
 ### 4. Refinement
 
-- **Pose test:** grab any bone and drag it to see the mesh deform. A test animation (walk cycle, wave, crouch) plays on the current rig to show problems in motion. Test poses never change the skeleton itself. Three rings around the selected joint turn it in any direction, also at the end of a chain, such as a fingertip or an eye. Mirroring applies to the rings, not to dragging a joint. Test poses have their own undo history, which is cleared when Test Pose is turned off.
+- **Pose test:** grab any bone and drag it to see the mesh deform. A test animation (walk cycle, wave, crouch) plays on the current rig to show problems in motion. Test poses never change the skeleton itself. Three rings in the joint controls turn the selected joint in any direction, also at the end of a chain, such as a fingertip or an eye. Mirroring applies to the rings, not to dragging a joint. Test poses have their own undo history, which is cleared when Test Pose is turned off.
 - **Reposition:** with the reposition you can move a bone without directly moving the mesh, like in Fitting and Editing, but automatic weigths follow the bone. A bone move is detected relative to its previous position. That way, if the skeleton has been posed and the bone then moved, the change applies to the unposed skeleton.
 - **Weight painting:** select a bone, then paint its influence with a brush (add, subtract, smooth) or select an area with a lasso and set its weight with a slider. A heat-map colours the mesh by the selected bone's influence. Painting mirrors to the other side by default. A single paint-stroke must always follow the vertice-connections, this to prevent accidentally painting a distant part of the mesh. The paint tool informs the user of the layout of the mesh area by pre-colouring the "hover area". The hover area is found by taking the vertex the app thinks the mouse is over, then expanding from that following the vertice-connections. The pre-colouring uses a colour not used in the weight painting and fades away for every vertex connection it hops. To account for dense vs low poly meshes, the amount of connections the hover area covers should be configurable in the UI.
 - **Undo** for every step, including weight strokes.
@@ -98,7 +99,7 @@ Rigstep uses the conventions of game editors.
 | Select a joint, bone or part | Left click | Same |
 | Move a joint | Drag it with the left mouse button | Same |
 | Move a joint without its child joints | Shift while dragging | Same |
-| Roll a bone, or turn a joint in Test Pose | Drag a ring around the selected joint with the left mouse button | Same |
+| Roll a bone, or turn a joint in Test Pose | Drag a ring in the corner with the left mouse button | Same |
 | Toggle mirroring | M | Same |
 | Brush size | [ and ] | ^ and $ (the same two keys, right of P) |
 | Undo, redo | Ctrl+Z, Ctrl+Y | Same |
@@ -123,7 +124,7 @@ This README is the specification. A first slice is built:
 - the camera controls for mouse and keyboard,
 - a humanoid skeleton with Godot's bone names, with joint dragging, mirroring and undo,
 - automatic weights, computed again when a joint moves, with a view of the weights and a reach for every bone,
-- bone roll, with a ring around the selected joint,
+- joint controls in the corner, to move a joint exactly and to roll its bone,
 - a test pose, by dragging joints or turning them with rings,
 - export to glTF and GLB.
 

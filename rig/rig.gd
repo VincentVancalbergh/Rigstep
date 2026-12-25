@@ -7,7 +7,6 @@ extends Skeleton3D
 ## bone, around its own length, is set separately.
 
 signal joint_grabbed(joint: Joint)
-signal ring_grabbed(ring: RotationRing)
 
 # These follow their parent completely. Automatic weights would make the eyes
 # and the jaw pull at the whole face.
@@ -37,12 +36,11 @@ var _template: Array[Transform3D] = []
 var _bounds: AABB
 var _center_x := 0.0
 var _has_profile := true
-var _ring_bone := -1
-var _turns_freely := false
+var _marked_bone := -1
 
 @onready var joints: Node3D = $Joints
 @onready var meshes: Node3D = $Meshes
-@onready var rings: RotationRings = $Rings
+@onready var roll_dot: MeshInstance3D = $RollDot
 
 
 ## Builds the skeleton from the profile and scales it to the model.
@@ -94,8 +92,7 @@ func clear() -> void:
 	unweighted_bones.clear()
 	bone_rolls.clear()
 	bone_reaches.clear()
-	_ring_bone = -1
-	rings.hide()
+	mark_roll(-1)
 	keeps_weights = false
 	_has_profile = true
 	for joint in joints.get_children():
@@ -252,13 +249,12 @@ func show_branch(bone: int) -> void:
 	update_joints()
 
 
-## Shows the rings around the joint of [param bone], or none when it is -1. The
-## rings to turn it in any direction only show when [param free] is set.
-func show_rings(bone: int, free: bool) -> void:
-	_ring_bone = bone
-	_turns_freely = free
-	rings.visible = bone >= 0
-	_place_rings()
+## Shows a dot next to the joint of [param bone] that turns along when the bone
+## rolls, or none when it is -1.
+func mark_roll(bone: int) -> void:
+	_marked_bone = bone
+	roll_dot.visible = bone >= 0
+	_place_roll_dot()
 
 
 ## Moves the handles to the current pose.
@@ -269,23 +265,31 @@ func update_joints() -> void:
 		# The root has no visible bone: it only marks the origin.
 		var has_line := parent >= 0 and get_bone_name(parent).to_lower() != "root" and get_joint(parent).visible
 		joint.draw_bone_from(get_bone_global_pose(parent).origin if has_line else joint.position)
-	_place_rings()
+	_place_roll_dot()
 
 
-func _place_rings() -> void:
-	if _ring_bone < 0:
+func _place_roll_dot() -> void:
+	if _marked_bone < 0:
 		return
-	var pose := get_bone_global_pose(_ring_bone)
-	var rest := get_bone_global_rest(_ring_bone)
-	var along := (pose.basis * rest.basis.inverse() * _get_axis(_ring_bone, rest.basis)).normalized()
+	var height := _bounds.size.y
+	var radius := clampf(get_joint(_marked_bone).spacing * 0.6, height * 0.005, height * 0.06)
+	var center := get_bone_global_pose(_marked_bone).origin
+	roll_dot.position = center + get_bone_directions(_marked_bone).x * radius
+	roll_dot.scale = Vector3.ONE * radius
+
+
+## How a bone is turned in the current pose: Y runs along the bone, and X is the
+## side that shows its roll.
+func get_bone_directions(bone: int) -> Basis:
+	var pose := get_bone_global_pose(bone)
+	var rest := get_bone_global_rest(bone)
+	var along := (pose.basis * rest.basis.inverse() * _get_axis(bone, rest.basis)).normalized()
 	var side := pose.basis.x.slide(along)
 	# Some skeletons have the X axis along the bone.
 	if side.length() < 0.5:
 		side = pose.basis.z.slide(along)
 	side = side.normalized()
-	var height := _bounds.size.y
-	var radius := clampf(get_joint(_ring_bone).spacing * 0.6, height * 0.005, height * 0.06)
-	rings.place(pose.origin, Basis(side, along, side.cross(along)), radius, _turns_freely)
+	return Basis(side, along, side.cross(along))
 
 
 func _skip_unweighted_names() -> void:
@@ -315,10 +319,6 @@ func _add_joint(bone: int) -> void:
 	joint.grabbed.connect(joint_grabbed.emit)
 	bone_rolls.append(0.0)
 	bone_reaches.append(1.0)
-
-
-func _on_ring_grabbed(ring: RotationRing) -> void:
-	ring_grabbed.emit(ring)
 
 
 func _turn_pose(bone: int, turn: Basis) -> void:

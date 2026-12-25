@@ -43,6 +43,7 @@ func _initialize() -> void:
 
 	await _check_toggles(main)
 	_check_roll(main)
+	_check_exact_moves(main)
 
 	skinner.skin(model, rig)
 	await skinner.finished
@@ -55,7 +56,7 @@ func _initialize() -> void:
 
 	_check_skinned_roll(main)
 	await _check_reach(main)
-	_check_test_pose(main)
+	await _check_test_pose(main)
 	_check_export(rig)
 	await _check_existing_skeleton(main, folder)
 	await process_frame
@@ -190,15 +191,37 @@ func _check_roll(main: Node) -> void:
 	rig.set_joint_positions(original)
 
 
+func _check_exact_moves(main: Node) -> void:
+	var rig: Rig = main.get_node("Rig")
+	var left := rig.find_bone("LeftLowerArm")
+	var right := rig.find_bone("RightLowerArm")
+	main._select(rig.get_joint(left))
+	var before := rig.joint_positions.duplicate()
+	main._start_drag()
+	main._on_controls_moved(Vector3.BACK, 40.0)
+	main._finish_drag()
+	var moved := rig.joint_positions[left] - before[left]
+	_check(moved.z > 0.0 and is_zero_approx(moved.x) and is_zero_approx(moved.y), "an arrow moves a joint along its own axis only")
+	main._undo.undo()
+	_check(rig.joint_positions[left].is_equal_approx(before[left]), "a move with an arrow can be undone")
+	# In front of the model, where dragging would snap to the middle.
+	var front: float = main.model.get_bounds().end.z + 0.1
+	main._on_controls_position_entered(2, front)
+	_check(is_equal_approx(rig.joint_positions[left].z, front), "an entered position does not snap to the middle")
+	_check(is_equal_approx(rig.joint_positions[right].z, front), "an entered position is mirrored")
+	main._undo.undo()
+	_check(rig.joint_positions[left].is_equal_approx(before[left]), "an entered position can be undone")
+
+
 func _check_skinned_roll(main: Node) -> void:
 	var rig: Rig = main.get_node("Rig")
 	var model: Model = main.get_node("Model")
 	var bone := rig.find_bone("LeftLowerArm")
 	var weights := _get_weights(rig)
 	var rest := rig.get_bone_global_rest(bone)
-	main._rolls_before_drag = rig.bone_rolls.duplicate()
+	main._start_drag()
 	rig.roll_bone(bone, 0.5, true)
-	main._drop_ring()
+	main._finish_drag()
 	var skin: Skin = rig.meshes.get_child(0).skin
 	var in_place := rig.get_bone_global_rest(bone) * skin.get_bind_pose(bone)
 	_check(in_place.is_equal_approx(model.get_meshes()[0].transform), "rolling a bone does not bend the model")
@@ -215,9 +238,9 @@ func _check_undo_steps(main: Node, bone: int) -> void:
 	var rig: Rig = main.get_node("Rig")
 	var rolls: Array[PackedFloat32Array] = [rig.bone_rolls.duplicate()]
 	for i in 2:
-		main._rolls_before_drag = rig.bone_rolls.duplicate()
+		main._start_drag()
 		rig.roll_bone(bone, 0.3, true)
-		main._drop_ring()
+		main._finish_drag()
 		rolls.append(rig.bone_rolls.duplicate())
 	main._get_history().undo()
 	main._get_history().undo()
@@ -263,13 +286,32 @@ func _check_test_pose(main: Node) -> void:
 	var left := rig.find_bone("LeftUpperArm")
 	var right := rig.find_bone("RightUpperArm")
 	main._select(rig.get_joint(left))
-	_check(rig.rings.visible and not rig.rings.turn_x.visible, "only the roll ring shows while fitting")
+	var controls: JointControls = main.get_node("%JointControls")
+	var selected: Joint = main._selected
+	await process_frame
+	await process_frame
+	main._select(rig.get_joint(rig.find_bone("Chest")))
+	await process_frame
+	await process_frame
+	var middle: float = controls.fields[0].value
+	controls.fields[0].value = middle + 0.1
+	await process_frame
+	await process_frame
+	_check(is_equal_approx(controls.fields[0].value, middle), "a refused position does not stay in the field")
+	main._select(selected)
+	await process_frame
+	await process_frame
+	_check(controls.visible and not controls.rings.turn_x.visible, "only the roll ring shows while fitting")
+	_check(controls.arrows.visible and controls.fields[0].editable, "a joint can be moved while fitting")
 	test_pose.button_pressed = true
-	_check(rig.rings.turn_x.visible and rig.rings.turn_z.visible, "all rings show in a test pose")
+	await process_frame
+	await process_frame
+	_check(controls.rings.turn_x.visible and controls.rings.turn_z.visible, "all rings show in a test pose")
+	_check(not controls.arrows.visible and not controls.fields[0].editable, "a joint cannot be moved in a test pose")
 	var rest := rig.get_bone_global_rest(left)
-	main._pose_before_drag = rig.get_pose()
+	main._start_drag()
 	rig.turn_joint(left, Vector3(1, 2, 3).normalized(), 0.7, true)
-	main._drop_ring()
+	main._finish_drag()
 	var hands := [rig.get_bone_global_pose(rig.find_bone("LeftHand")), rig.get_bone_global_pose(rig.find_bone("RightHand"))]
 	_check((hands[0].origin * Vector3(-1, 1, 1)).distance_to(hands[1].origin) < 0.001, "the other arm turns along")
 	_check(_is_mirrored(rig.get_bone_global_pose(left).basis, rig.get_bone_global_pose(right).basis), "the other joint is mirrored")

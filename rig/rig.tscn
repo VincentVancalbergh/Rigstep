@@ -1,9 +1,15 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://rig/rig.gd" id="1"]
 [ext_resource type="SkeletonProfile" path="res://rig/humanoid.tres" id="2"]
 [ext_resource type="PackedScene" path="res://rig/joint.tscn" id="3"]
-[ext_resource type="PackedScene" path="res://rig/rotation_rings.tscn" id="4"]
+[ext_resource type="Material" path="res://controls/ring_roll.material.tres" id="4"]
+
+[sub_resource type="SphereMesh" id="dot"]
+radius = 0.12
+height = 0.24
+radial_segments = 16
+rings = 8
 
 [node name="Rig" type="Skeleton3D"]
 script = ExtResource("1")
@@ -14,6 +20,8 @@ joint_scene = ExtResource("3")
 
 [node name="Meshes" type="Node3D" parent="."]
 
-[node name="Rings" parent="." instance=ExtResource("4")]
-
-[connection signal="grabbed" from="Rings" to="." method="_on_ring_grabbed"]
+[node name="RollDot" type="MeshInstance3D" parent="."]
+visible = false
+material_override = ExtResource("4")
+cast_shadow = 0
+mesh = SubResource("dot")
