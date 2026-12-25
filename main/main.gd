@@ -4,6 +4,9 @@ extends Node3D
 const COMPUTING := "Computing weights..."
 # The arrows are for small corrections, so they are slower than the mouse.
 const ARROW_SPEED := 0.25
+const EXAMPLE := "res://example/character.glb"
+# Tells a second copy of the app to show the example.
+const EXAMPLE_ARGUMENT := "--example"
 
 var _selected: Joint
 var _dragging := false
@@ -25,6 +28,8 @@ var _pose_undo := UndoRedo.new()
 
 func _ready() -> void:
 	_update_view()
+	if EXAMPLE_ARGUMENT in OS.get_cmdline_user_args():
+		show_example()
 
 
 func _process(_delta: float) -> void:
@@ -63,20 +68,47 @@ func _get_history() -> UndoRedo:
 
 
 func import_model(path: String) -> void:
+	if _load_model(path) and model.source_rig:
+		_ask_about_skeleton()
+
+
+## Shows a finished character, to see how its joints and weights are done.
+func show_example() -> void:
+	if not _load_model(EXAMPLE):
+		return
+	get_window().title = "Rigstep - Example"
+	_use_source_skeleton()
+	_select(rig.get_joint(rig.find_bone("upperarm_l")))
+	%Status.text = "This is a finished example. Select a joint to see where it sits and what it moves, or turn on Test Pose to bend it."
+
+
+func _load_model(path: String) -> bool:
 	if skinner.is_busy():
 		%Status.text = "Wait until the weights are ready before importing another model."
-		return
+		return false
 	var error := model.load_file(path)
 	if error != OK:
 		%Status.text = "Could not import %s: %s." % [path.get_file(), error_string(error)]
-		return
+		return false
 	_remove_skeleton()
 	controls.set_model_height(model.get_bounds().size.y)
 	_focus()
 	_update_view()
 	%Status.text = "Imported %s. Add a skeleton to continue." % path.get_file()
-	if model.source_rig:
-		_ask_about_skeleton()
+	return true
+
+
+# In a window of its own, so the user can look at it while working.
+func _on_open_example_pressed() -> void:
+	var arguments: PackedStringArray = []
+	if DisplayServer.get_screen_count() > 1:
+		arguments = ["--screen", str((get_window().current_screen + 1) % DisplayServer.get_screen_count())]
+	else:
+		var corner := get_window().position + Vector2i(60, 60)
+		arguments = ["--position", "%d,%d" % [corner.x, corner.y]]
+	arguments.append_array(["--", EXAMPLE_ARGUMENT])
+	if OS.create_instance(arguments) < 0:
+		%Status.text = "Could not open a second window for the example."
 
 
 func export_model(path: String) -> void:
@@ -134,6 +166,10 @@ func _ask_about_skeleton() -> void:
 
 
 func _on_skeleton_dialog_confirmed() -> void:
+	_use_source_skeleton()
+
+
+func _use_source_skeleton() -> void:
 	_remove_skeleton()
 	rig.create_from_source(model.source_rig, model.get_bounds())
 	if model.source_rig.has_weights:

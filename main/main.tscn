@@ -80,6 +80,12 @@ layout_mode = 2
 focus_mode = 0
 text = "Import..."
 
+[node name="OpenExample" type="Button" parent="UI/Layout/Toolbar/Buttons"]
+layout_mode = 2
+tooltip_text = "Open a finished character in a second window, to see how its joints and weights are done."
+focus_mode = 0
+text = "Open Example"
+
 [node name="Separator" type="VSeparator" parent="UI/Layout/Toolbar/Buttons"]
 layout_mode = 2
 
@@ -246,6 +252,7 @@ cancel_button_text = "Start Without"
 [connection signal="turned" from="UI/Layout/Middle/JointControls" to="." method="_on_controls_turned"]
 [connection signal="finished" from="Skinner" to="." method="_on_skinner_finished"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/Import" to="UI/ImportDialog" method="popup_centered_ratio"]
+[connection signal="pressed" from="UI/Layout/Toolbar/Buttons/OpenExample" to="." method="_on_open_example_pressed"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/AddSkeleton" to="." method="_on_add_skeleton_pressed"]
 [connection signal="toggled" from="UI/Layout/Toolbar/Buttons/OnlySelected" to="." method="_on_only_selected_toggled"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/Skin" to="." method="_on_skin_pressed"]

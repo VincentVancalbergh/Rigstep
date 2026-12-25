@@ -35,6 +35,8 @@ A desktop app for Windows, macOS and Linux, built with [Godot 4](https://godoten
 - When a file already has a skeleton, Rigstep asks whether to use it or to start without one. Using it also keeps its skin weights. These count as painted by hand: they stay the same when a joint moves, until the user computes new weights. Animations in the file are not kept.
 - When a model refers to texture files that are missing, it still loads and Rigstep tells the user which ones are missing.
 
+- **Open Example** shows a finished character in a second window, on another monitor when there is one. Beginners can look there where the joints sit and what every bone moves while they work on their own model.
+
 ### 2. Skeleton
 
 - **Templates:** humanoid, quadruped, bird, and a single chain for tails, tentacles and snakes. Each template is available with the bone names and layout a target engine expects:
@@ -121,6 +123,7 @@ Rigstep opens with that model loaded and the engine's skeleton template chosen. 
 This README is the specification. A first slice is built:
 
 - import of glTF and GLB, with the choice to use an existing skeleton and its weights,
+- a finished example character in a second window,
 - the camera controls for mouse and keyboard,
 - a humanoid skeleton with Godot's bone names, with joint dragging, mirroring and undo,
 - automatic weights, computed again when a joint moves, with a view of the weights and a reach for every bone,
@@ -129,6 +132,10 @@ This README is the specification. A first slice is built:
 - export to glTF and GLB.
 
 Everything else is planned.
+
+## Example character
+
+The example is the male character of the [Universal Base Characters](https://quaternius.com/packs/universalbasecharacters.html) by Quaternius, released under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). See [example/LICENSE.txt](example/LICENSE.txt).
 
 ## Development
 

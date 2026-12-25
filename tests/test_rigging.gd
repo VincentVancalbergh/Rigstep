@@ -59,10 +59,24 @@ func _initialize() -> void:
 	await _check_test_pose(main)
 	_check_export(rig)
 	await _check_existing_skeleton(main, folder)
+	_check_example(main)
 	await process_frame
 	main.free()
 	print("FAILED: %d" % _failures if _failures else "All tests passed.")
 	quit(1 if _failures else 0)
+
+
+func _check_example(main: Node) -> void:
+	var rig: Rig = main.get_node("Rig")
+	main.show_example()
+	_check(rig.is_skinned() and rig.keeps_weights, "the example has a skeleton and weights")
+	var surfaces := 0
+	for mesh_instance: MeshInstance3D in rig.meshes.get_children():
+		surfaces += mesh_instance.mesh.get_surface_count()
+	_check(surfaces == 3, "the example keeps its eyes and eyebrows")
+	_check_export(rig)
+	_check(main._selected != null and rig.meshes.get_child(0).get_surface_override_material(0) != null, "the example shows the weights of a bone")
+	_check(rig.get_twin(rig.find_bone("upperarm_l")) == rig.find_bone("upperarm_r"), "the example has two matching sides")
 
 
 # A body with an arm that hangs next to it, one unit wide each, with a gap that

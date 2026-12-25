@@ -4,6 +4,11 @@ extends Node
 
 signal finished
 
+const CUSTOM_FORMATS := (Mesh.ARRAY_FORMAT_CUSTOM_MASK << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) \
+		| (Mesh.ARRAY_FORMAT_CUSTOM_MASK << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT) \
+		| (Mesh.ARRAY_FORMAT_CUSTOM_MASK << Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT) \
+		| (Mesh.ARRAY_FORMAT_CUSTOM_MASK << Mesh.ARRAY_FORMAT_CUSTOM3_SHIFT)
+
 var _busy := false
 var _again := false
 # Keeps the distances, so other reaches do not have to measure them again.
@@ -114,6 +119,10 @@ func _add_weights(source: Mesh, bones: Array[PackedInt32Array], weights: Array[P
 		# Files can have eight bones per vertex instead of four.
 		var has_eight: bool = arrays[Mesh.ARRAY_WEIGHTS].size() == arrays[Mesh.ARRAY_VERTEX].size() * 8
 		var flags := Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if has_eight else 0
+		# Texture coordinates after the second set are custom arrays, and Godot
+		# has to be told how those are stored.
+		if source_array:
+			flags |= source_array.surface_get_format(i) & CUSTOM_FORMATS
 		mesh.add_surface_from_arrays(source.surface_get_primitive_type(i), arrays, source.surface_get_blend_shape_arrays(i), {}, flags)
 		mesh.surface_set_material(i, source.surface_get_material(i))
 		if source_array:

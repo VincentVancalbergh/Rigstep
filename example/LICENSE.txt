@@ -1,0 +1,9 @@
+character.glb is the male character of the Universal Base Characters by
+Quaternius, https://quaternius.com/packs/universalbasecharacters.html
+
+License: CC0 1.0 Universal (CC0 1.0) Public Domain Dedication
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Changed for Rigstep: one GLB file with smaller color textures, and without the
+normal and roughness textures. The eyebrows are brown. The mesh, skeleton and
+weights are the same.
