@@ -27,6 +27,7 @@ func _initialize() -> void:
 	_check(middle != null and absf(middle.z) < 0.03, "a joint lands in the middle of the leg")
 	_check(model.find_middle(Vector3(3, 0.5, 5), Vector3.FORWARD) == null, "a ray next to the model misses")
 
+	_check_travel_weights()
 	rig.create(model.get_bounds())
 	var arm := rig.find_bone("LeftUpperArm")
 	var elbow := rig.find_bone("LeftLowerArm")
@@ -60,6 +61,66 @@ func _initialize() -> void:
 	main.free()
 	print("FAILED: %d" % _failures if _failures else "All tests passed.")
 	quit(1 if _failures else 0)
+
+
+# A body with an arm that hangs next to it, one unit wide each, with a gap that
+# is much smaller than the distance from the bones to the surface.
+func _check_travel_weights() -> void:
+	const BODY := 0
+	const ARM := 1
+	const HAND := 2
+	var solver := AutoWeights.new()
+	solver.add_bone(BODY, Vector3(0, 0, 0), Vector3(0, 10, 0), -1)
+	solver.add_bone(ARM, Vector3(2.7, 9, 0), Vector3(2.7, 3, 0), BODY)
+	# This bone is outside the model, right in front of the body.
+	solver.add_bone(HAND, Vector3(1.75, 2, 1.5), Vector3(1.75, 0, 1.5), ARM)
+	_add_box(solver, Vector3(0, 5, 0), Vector3(3, 10, 2))
+	_add_box(solver, Vector3(2.7, 5, 0), Vector3(2, 10, 1))
+	_add_box(solver, Vector3(1.6, 9.5, 0), Vector3(1, 0.6, 0.8))
+	# A plate on the side of the body, that does not touch it.
+	_add_box(solver, Vector3(1.57, 5, 0), Vector3(0.06, 1, 1))
+	solver.solve()
+	# Higher up, the arm is attached to the body.
+	_check(_get_extreme_weight(solver, 0, BODY, 6.5) > 0.95, "an arm does not pull at the body next to it")
+	_check(_get_extreme_weight(solver, 1, BODY, 7.0, true) < 0.05, "the body does not pull at the arm")
+	_check(_get_extreme_weight(solver, 3, BODY, 8.0) > 0.95, "a loose plate follows what it lies on")
+
+	# Without any connection, only the bone inside each part counts.
+	solver = AutoWeights.new()
+	solver.add_bone(BODY, Vector3(0, 0, 0), Vector3(0, 10, 0), -1)
+	solver.add_bone(ARM, Vector3(2.7, 9, 0), Vector3(2.7, 3, 0), BODY)
+	_add_box(solver, Vector3(0, 5, 0), Vector3(3, 10, 2))
+	_add_box(solver, Vector3(2.7, 5, 0), Vector3(2, 10, 1))
+	_add_box(solver, Vector3(50, 5, 0), Vector3(1, 1, 1))
+	solver.solve()
+	_check(_get_extreme_weight(solver, 0, BODY, 10.0) > 0.99, "separate parts keep their own bones")
+	_check(_get_extreme_weight(solver, 2, ARM, 10.0) > 0.5, "a part that no bone can reach still gets weights")
+
+
+func _add_box(solver: AutoWeights, center: Vector3, size: Vector3) -> void:
+	var box := BoxMesh.new()
+	box.size = size
+	box.subdivide_width = 7
+	box.subdivide_height = 19
+	box.subdivide_depth = 7
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, box.get_mesh_arrays())
+	solver.add_mesh(mesh, Transform3D(Basis.IDENTITY, center))
+
+
+# The smallest weight of a bone, or the largest, in the part below a height.
+func _get_extreme_weight(solver: AutoWeights, surface: int, bone: int, below: float, largest := false) -> float:
+	var result := 0.0 if largest else 1.0
+	var points: PackedInt32Array = solver._surface_points[surface]
+	for vertex in points.size():
+		if solver._points[points[vertex]].y > below:
+			continue
+		var weight := 0.0
+		for slot in range(vertex * 4, vertex * 4 + 4):
+			if solver.surface_bones[surface][slot] == bone:
+				weight += solver.surface_weights[surface][slot]
+		result = maxf(result, weight) if largest else minf(result, weight)
+	return result
 
 
 func _check_toggles(main: Node) -> void:

@@ -3,6 +3,9 @@ extends RefCounted
 ## Proposes skin weights from the distance between vertices and bones, then
 ## smooths them along the edges of the mesh.
 ##
+## The distance is the way to travel through the model. That way a hand does not
+## pull at the clothes next to it.
+##
 ## Collect everything from the scene with [method add_bone] and
 ## [method add_mesh] first. [method solve] does not touch the scene, so it can
 ## run on a worker thread.
@@ -13,6 +16,12 @@ const INFLUENCES := 4
 const FALLOFF := 6.0
 const SMOOTH_PASSES := 4
 const MIN_WEIGHT := 0.02
+## A way through the model is never perfectly straight. Up to this much longer
+## than a straight line still counts as straight.
+const DETOUR_TOLERANCE := 1.2
+## The same, as a number of cells of the graph.
+const DETOUR_SLACK := 2.0
+const POINTS_PER_TASK := 1000
 
 ## One entry per surface, in the order in which the meshes were added.
 var surface_bones: Array[PackedInt32Array] = []
@@ -21,19 +30,30 @@ var surface_weights: Array[PackedFloat32Array] = []
 var _bones: PackedInt32Array
 var _starts: PackedVector3Array
 var _ends: PackedVector3Array
+var _parents: PackedInt32Array
+
+var _graph := TravelGraph.new()
+var _entries: Array[TravelGraph.Entry] = []
+var _limits: PackedFloat32Array
+# For every bone, the distance to every point.
+var _distances: Array[PackedFloat32Array] = []
+var _weights: Array[Dictionary] = []
+var _smoothed: Array[Dictionary] = []
 
 var _surface_points: Array[PackedInt32Array] = []
 var _surface_indices: Array[PackedInt32Array] = []
 # Vertices at the same position share one point, so seams stay closed.
 var _points: PackedVector3Array
 var _point_ids := {}
-var _neighbours: Array[Dictionary] = []
+var _neighbours: Array[PackedInt32Array] = []
 
 
-func add_bone(bone: int, start: Vector3, end: Vector3) -> void:
+## [param parent] is the nearest parent bone that was added, or -1.
+func add_bone(bone: int, start: Vector3, end: Vector3, parent: int) -> void:
 	_bones.append(bone)
 	_starts.append(start)
 	_ends.append(end)
+	_parents.append(_bones.find(parent))
 
 
 func add_mesh(mesh: Mesh, transform: Transform3D) -> void:
@@ -51,12 +71,15 @@ func add_mesh(mesh: Mesh, transform: Transform3D) -> void:
 
 func solve() -> void:
 	_connect_points()
-	var weights: Array[Dictionary] = []
-	for point in _points:
-		weights.append(_get_distance_weights(point))
+	_measure_bones()
+	_weights.resize(_points.size())
+	_run_in_parts(_weigh_points)
 	for i in SMOOTH_PASSES:
-		weights = _smooth(weights)
-	_write_surfaces(weights)
+		_smoothed = []
+		_smoothed.resize(_points.size())
+		_run_in_parts(_smooth_points)
+		_weights = _smoothed
+	_write_surfaces()
 
 
 func _add_points(vertices: PackedVector3Array) -> PackedInt32Array:
@@ -71,8 +94,7 @@ func _add_points(vertices: PackedVector3Array) -> PackedInt32Array:
 
 func _connect_points() -> void:
 	_neighbours.resize(_points.size())
-	for i in _points.size():
-		_neighbours[i] = {}
+	var triangles := PackedInt32Array()
 	for surface in _surface_indices.size():
 		var points := _surface_points[surface]
 		var indices := _surface_indices[surface]
@@ -80,43 +102,135 @@ func _connect_points() -> void:
 			var a := points[indices[i]]
 			var b := points[indices[i + 1]]
 			var c := points[indices[i + 2]]
-			_neighbours[a][b] = true
-			_neighbours[a][c] = true
-			_neighbours[b][a] = true
-			_neighbours[b][c] = true
-			_neighbours[c][a] = true
-			_neighbours[c][b] = true
+			if a == b or b == c or c == a:
+				continue
+			triangles.append(a)
+			triangles.append(b)
+			triangles.append(c)
+			_connect_pair(a, b)
+			_connect_pair(b, c)
+			_connect_pair(c, a)
+	_graph.build(_points, triangles, _neighbours)
 
 
-func _get_distance_weights(point: Vector3) -> Dictionary:
+func _connect_pair(a: int, b: int) -> void:
+	if not _neighbours[a].has(b):
+		_neighbours[a].append(b)
+		_neighbours[b].append(a)
+
+
+func _measure_bones() -> void:
+	for i in _bones.size():
+		_entries.append(_graph.find_entry(_starts[i], _ends[i]))
+	var nearest := _graph.measure(_entries)
+	while _graph.bridge(nearest):
+		nearest = _graph.measure(_entries)
+	# Bones much further than the nearest one get no weight, so skip those.
+	var reach := pow(MIN_WEIGHT, -1.0 / FALLOFF) * DETOUR_TOLERANCE
+	_limits.resize(nearest.size())
+	for i in nearest.size():
+		_limits[i] = nearest[i] * reach + _graph.cell_size * DETOUR_SLACK * 2.0
+	_distances.resize(_bones.size())
+	TravelGraph.run_parallel(_measure_bone, _bones.size())
+
+
+# The straight distance to every point, made longer by the same factor as the
+# way through the model.
+func _measure_bone(i: int) -> void:
+	var distances := _get_straight_distances(_starts[i], _ends[i])
+	# A bone outside the model gets in through its parent bone.
+	var inside := i
+	while inside >= 0 and not _entries[inside].is_inside():
+		inside = _parents[inside]
+	if inside >= 0:
+		var entry := _entries[inside]
+		var travel := _graph.measure([entry], _limits)
+		var straight := _get_straight_distances(entry.start, entry.end)
+		var slack := _graph.cell_size * DETOUR_SLACK
+		for point in distances.size():
+			var detour := (travel[point] - slack) / (straight[point] * DETOUR_TOLERANCE)
+			if detour > 1.0:
+				distances[point] *= detour
+	_distances[i] = distances
+
+
+func _get_straight_distances(start: Vector3, end: Vector3) -> PackedFloat32Array:
+	# A copy, because threads slow each other down when they share an array.
+	var points := _points.duplicate()
+	var distances := PackedFloat32Array()
+	distances.resize(points.size())
+	var along := end - start
+	var scale := 1.0 / maxf(along.length_squared(), 0.0000000001)
+	for i in points.size():
+		var offset := points[i] - start
+		distances[i] = maxf((offset - along * clampf(offset.dot(along) * scale, 0.0, 1.0)).length(), 0.00001)
+	return distances
+
+
+func _weigh_points(first: int, end: int) -> void:
+	var count := end - first
+	var nearest := PackedFloat32Array()
+	nearest.resize(count)
+	nearest.fill(INF)
+	for distances in _distances:
+		for i in count:
+			nearest[i] = minf(nearest[i], distances[first + i])
+	var weights: Array[Dictionary] = []
+	for i in count:
+		weights.append({})
+	for bone in _bones.size():
+		var distances := _distances[bone]
+		for i in count:
+			var distance := distances[first + i]
+			if is_finite(distance):
+				var weight := pow(nearest[i] / distance, FALLOFF)
+				if weight > MIN_WEIGHT:
+					weights[i][_bones[bone]] = weight
+	for i in count:
+		if weights[i].is_empty():
+			weights[i] = _get_straight_weights(_points[first + i])
+		_weights[first + i] = _strongest(weights[i])
+
+
+# For a loose part that no bone can reach: a straight line is all there is.
+func _get_straight_weights(point: Vector3) -> Dictionary:
 	var distances := PackedFloat32Array()
 	var nearest := INF
 	for i in _bones.size():
-		var on_bone := Geometry3D.get_closest_point_to_segment(point, _starts[i], _ends[i])
-		var distance := maxf(point.distance_to(on_bone), 0.00001)
-		distances.append(distance)
-		nearest = minf(nearest, distance)
+		distances.append(_get_straight_distance(point, _starts[i], _ends[i]))
+		nearest = minf(nearest, distances[i])
 	var weights := {}
 	for i in _bones.size():
 		var weight := pow(nearest / distances[i], FALLOFF)
 		if weight > MIN_WEIGHT:
 			weights[_bones[i]] = weight
-	return _strongest(weights)
+	return weights
 
 
-func _smooth(weights: Array[Dictionary]) -> Array[Dictionary]:
-	var result: Array[Dictionary] = []
-	for i in weights.size():
-		var neighbours := _neighbours[i]
-		var mixed := weights[i].duplicate()
+func _get_straight_distance(point: Vector3, start: Vector3, end: Vector3) -> float:
+	var on_bone := Geometry3D.get_closest_point_to_segment(point, start, end)
+	return maxf(point.distance_to(on_bone), 0.00001)
+
+
+func _smooth_points(first: int, end: int) -> void:
+	for point in range(first, end):
+		var neighbours := _neighbours[point]
+		var mixed := _weights[point].duplicate()
 		if not neighbours.is_empty():
 			var share := 1.0 / neighbours.size()
-			for neighbour: int in neighbours:
-				var other := weights[neighbour]
+			for neighbour in neighbours:
+				var other := _weights[neighbour]
 				for bone: int in other:
 					mixed[bone] = mixed.get(bone, 0.0) + other[bone] * share
-		result.append(_strongest(mixed))
-	return result
+		_smoothed[point] = _strongest(mixed)
+
+
+# Calls the action with the first and last point of every part.
+func _run_in_parts(action: Callable) -> void:
+	var run := func(part: int) -> void:
+		var first := part * POINTS_PER_TASK
+		action.call(first, mini(first + POINTS_PER_TASK, _points.size()))
+	TravelGraph.run_parallel(run, ceili(float(_points.size()) / POINTS_PER_TASK))
 
 
 # Keeps the strongest bones and makes their weights add up to one.
@@ -135,7 +249,7 @@ func _strongest(weights: Dictionary) -> Dictionary:
 	return weights
 
 
-func _write_surfaces(weights: Array[Dictionary]) -> void:
+func _write_surfaces() -> void:
 	for points in _surface_points:
 		var bones := PackedInt32Array()
 		var values := PackedFloat32Array()
@@ -143,7 +257,7 @@ func _write_surfaces(weights: Array[Dictionary]) -> void:
 		values.resize(points.size() * INFLUENCES)
 		for vertex in points.size():
 			var slot := vertex * INFLUENCES
-			var influences := weights[points[vertex]]
+			var influences := _weights[points[vertex]]
 			for bone: int in influences:
 				bones[slot] = bone
 				values[slot] = influences[bone]

@@ -50,8 +50,8 @@ A desktop app for Windows, macOS and Linux, built with [Godot 4](https://godoten
 
 ### 3. Skinning proposal
 
-- Rigstep computes starting weights from the skeleton and the mesh. A first version uses each vertex's distance to the nearest bones, followed by smoothing; a later version can add a heat-diffusion method like Blender's automatic weights. Automatic weight values are kept seperate from later hand-painted ones so moving a bone only edits these automatic weights.
-- Models made of several separate parts (body, armour, hair) are handled per part, so a sword does not get weights from the hand's neighbours.
+- Rigstep computes starting weights from the skeleton and the mesh. The first version uses each vertex's distance to the nearest bones, followed by smoothing. The distance is how far it is to travel through the inside of the model and along its surface, not a straight line through the air. That way a hand does not pull at the clothes or wings next to it. A bone that sticks out of the model gets in through its parent bone. Where two parts are really fused together, such as a hand that is one surface with a pocket, the weights can still cross. A later version can add a heat-diffusion method like Blender's automatic weights. Automatic weight values are kept seperate from later hand-painted ones so moving a bone only edits these automatic weights.
+- Models made of several separate parts (body, armour, hair) are handled per part, so a sword does not get weights from the hand's neighbours. A part that no bone runs through, such as a belt or an armour plate, follows what it lies on.
 
 ### 4. Refinement
 

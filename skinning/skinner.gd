@@ -51,7 +51,10 @@ func _collect(model: Model, rig: Rig) -> AutoWeights:
 	var solver := AutoWeights.new()
 	for bone in rig.get_bone_count():
 		if not rig.unweighted_bones.has(bone):
-			solver.add_bone(bone, rig.joint_positions[bone], rig.get_bone_end(bone))
+			var parent := rig.get_bone_parent(bone)
+			while parent >= 0 and rig.unweighted_bones.has(parent):
+				parent = rig.get_bone_parent(parent)
+			solver.add_bone(bone, rig.joint_positions[bone], rig.get_bone_end(bone), parent)
 	for mesh_instance in model.get_meshes():
 		solver.add_mesh(mesh_instance.mesh, mesh_instance.transform)
 	return solver
