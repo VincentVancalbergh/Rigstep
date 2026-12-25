@@ -2,10 +2,12 @@ class_name Rig
 extends Skeleton3D
 ## The skeleton being fitted to the model.
 ##
-## The user only places joints. The direction of every bone follows from the
-## joint positions, starting from the pose in the [SkeletonProfile].
+## The user places joints. The direction of every bone follows from the joint
+## positions, starting from the pose in the [SkeletonProfile]. Only the roll of a
+## bone, around its own length, is set separately.
 
 signal joint_grabbed(joint: Joint)
+signal ring_grabbed(ring: RotationRing)
 
 # These follow their parent completely. Automatic weights would make the eyes
 # and the jaw pull at the whole face.
@@ -20,6 +22,8 @@ const SIDES := [["Left", "Right", false], ["left", "right", false], ["_l", "_r",
 
 ## Where every joint is while the skeleton is at rest.
 var joint_positions: PackedVector3Array
+## How far the user rolled every bone around its own length, in radians.
+var bone_rolls: PackedFloat32Array
 
 ## True while the model uses the weights that came with the file. Those are kept
 ## when joints move, like weights that were painted by hand.
@@ -31,9 +35,12 @@ var _template: Array[Transform3D] = []
 var _bounds: AABB
 var _center_x := 0.0
 var _has_profile := true
+var _ring_bone := -1
+var _turns_freely := false
 
 @onready var joints: Node3D = $Joints
 @onready var meshes: Node3D = $Meshes
+@onready var rings: RotationRings = $Rings
 
 
 ## Builds the skeleton from the profile and scales it to the model.
@@ -83,6 +90,9 @@ func clear() -> void:
 	clear_bones()
 	_template.clear()
 	unweighted_bones.clear()
+	bone_rolls.clear()
+	_ring_bone = -1
+	rings.hide()
 	keeps_weights = false
 	_has_profile = true
 	for joint in joints.get_children():
@@ -107,7 +117,17 @@ func get_joint(bone: int) -> Joint:
 
 
 func set_joint_positions(positions: PackedVector3Array) -> void:
-	joint_positions = positions
+	# A copy, so later changes do not end up in the undo history.
+	joint_positions = positions.duplicate()
+	_update_rests()
+
+
+func set_bone_rolls(rolls: PackedFloat32Array) -> void:
+	bone_rolls = rolls.duplicate()
+	_update_rests()
+
+
+func _update_rests() -> void:
 	var rests := _get_rests()
 	for i in get_bone_count():
 		var parent := get_bone_parent(i)
@@ -129,6 +149,38 @@ func move_joint(bone: int, to: Vector3, mirror: bool, alone := false) -> void:
 		var twin_to := Vector3(2.0 * _center_x - to.x, to.y, to.z)
 		_shift(positions, twin, twin_to - positions[twin], alone)
 	set_joint_positions(positions)
+
+
+## Rolls a bone around its own length. Its child joints stay where they are.
+func roll_bone(bone: int, angle: float, mirror: bool) -> void:
+	var rolls := bone_rolls
+	rolls[bone] = wrapf(rolls[bone] + angle, -PI, PI)
+	var twin := get_twin(bone)
+	if mirror and twin >= 0:
+		rolls[twin] = -rolls[bone]
+	set_bone_rolls(rolls)
+
+
+## Turns a joint in the current pose, together with everything below it.
+func turn_joint(bone: int, axis: Vector3, angle: float, mirror: bool) -> void:
+	_turn_pose(bone, Basis(axis, angle))
+	var twin := get_twin(bone)
+	if mirror and twin >= 0:
+		_turn_pose(twin, Basis(Vector3(axis.x, -axis.y, -axis.z), angle))
+	update_joints()
+
+
+func get_pose() -> Array[Transform3D]:
+	var pose: Array[Transform3D] = []
+	for bone in get_bone_count():
+		pose.append(get_bone_pose(bone))
+	return pose
+
+
+func set_pose(pose: Array[Transform3D]) -> void:
+	for bone in get_bone_count():
+		set_bone_pose(bone, pose[bone])
+	update_joints()
 
 
 ## Turns the parent bone so the joint points at [param target].
@@ -170,7 +222,7 @@ func get_twin(bone: int) -> int:
 ## Where a bone ends: at its child joints, or a bit further when it has none.
 func get_bone_end(bone: int) -> Vector3:
 	var start := joint_positions[bone]
-	if get_bone_name(bone).to_lower().ends_with("head"):
+	if _is_head(bone):
 		return Vector3(start.x, maxf(start.y, _bounds.end.y), start.z)
 	if not get_bone_children(bone).is_empty():
 		return _get_tail(bone, joint_positions)
@@ -186,7 +238,17 @@ func show_branch(bone: int) -> void:
 		while ancestor >= 0 and ancestor != bone:
 			ancestor = get_bone_parent(ancestor)
 		joint.visible = ancestor == bone
+		joint.collision.disabled = not joint.visible
 	update_joints()
+
+
+## Shows the rings around the joint of [param bone], or none when it is -1. The
+## rings to turn it in any direction only show when [param free] is set.
+func show_rings(bone: int, free: bool) -> void:
+	_ring_bone = bone
+	_turns_freely = free
+	rings.visible = bone >= 0
+	_place_rings()
 
 
 ## Moves the handles to the current pose.
@@ -197,6 +259,23 @@ func update_joints() -> void:
 		# The root has no visible bone: it only marks the origin.
 		var has_line := parent >= 0 and get_bone_name(parent).to_lower() != "root" and get_joint(parent).visible
 		joint.draw_bone_from(get_bone_global_pose(parent).origin if has_line else joint.position)
+	_place_rings()
+
+
+func _place_rings() -> void:
+	if _ring_bone < 0:
+		return
+	var pose := get_bone_global_pose(_ring_bone)
+	var rest := get_bone_global_rest(_ring_bone)
+	var along := (pose.basis * rest.basis.inverse() * _get_axis(_ring_bone, rest.basis)).normalized()
+	var side := pose.basis.x.slide(along)
+	# Some skeletons have the X axis along the bone.
+	if side.length() < 0.5:
+		side = pose.basis.z.slide(along)
+	side = side.normalized()
+	var height := _bounds.size.y
+	var radius := clampf(get_joint(_ring_bone).spacing * 0.6, height * 0.005, height * 0.06)
+	rings.place(pose.origin, Basis(side, along, side.cross(along)), radius, _turns_freely)
 
 
 func _skip_unweighted_names() -> void:
@@ -224,6 +303,33 @@ func _add_joint(bone: int) -> void:
 	joint.bone = bone
 	joints.add_child(joint)
 	joint.grabbed.connect(joint_grabbed.emit)
+	bone_rolls.append(0.0)
+
+
+func _on_ring_grabbed(ring: RotationRing) -> void:
+	ring_grabbed.emit(ring)
+
+
+func _turn_pose(bone: int, turn: Basis) -> void:
+	var pose := get_bone_global_pose(bone)
+	set_bone_global_pose(bone, Transform3D(turn * pose.basis, pose.origin))
+
+
+func _is_head(bone: int) -> bool:
+	return get_bone_name(bone).to_lower().ends_with("head")
+
+
+# The direction a bone runs in, given its [param basis] at rest.
+func _get_axis(bone: int, basis_at_rest: Basis) -> Vector3:
+	var axis := Vector3.ZERO
+	if _is_head(bone):
+		axis = Vector3.UP
+	elif not get_bone_children(bone).is_empty():
+		axis = _get_tail(bone, joint_positions) - joint_positions[bone]
+	elif not _has_profile and get_bone_parent(bone) >= 0:
+		axis = joint_positions[bone] - joint_positions[get_bone_parent(bone)]
+	# In the profile, the Y axis runs along the bone.
+	return basis_at_rest.y.normalized() if axis.is_zero_approx() else axis.normalized()
 
 
 func _shift(positions: PackedVector3Array, bone: int, offset: Vector3, alone: bool) -> void:
@@ -257,13 +363,18 @@ func _get_rests() -> Array[Transform3D]:
 	for i in get_bone_count():
 		var parent := get_bone_parent(i)
 		var turn := Basis.IDENTITY if parent < 0 else turns[parent]
-		if parent >= 0 and not get_bone_children(i).is_empty():
+		if _is_head(i):
+			# The eyes and the jaw do not decide which way the head points.
+			turn = Basis.IDENTITY
+		elif parent >= 0 and not get_bone_children(i).is_empty():
 			var before := _get_tail(i, template_positions) - template_positions[i]
 			var after := _get_tail(i, joint_positions) - joint_positions[i]
 			if not before.is_zero_approx() and not after.is_zero_approx():
 				turn = Basis(Quaternion(before.normalized(), after.normalized()))
 		turns.append(turn)
-		rests.append(Transform3D(turn * _template[i].basis, joint_positions[i]))
+		var unrolled := turn * _template[i].basis
+		var roll := Basis(_get_axis(i, unrolled), bone_rolls[i])
+		rests.append(Transform3D(roll * unrolled, joint_positions[i]))
 	return rests
 
 
@@ -286,4 +397,5 @@ func _update_joint_sizes() -> void:
 		for other in joint_positions.size():
 			if other != joint.bone:
 				nearest = minf(nearest, joint_positions[joint.bone].distance_to(joint_positions[other]))
+		joint.spacing = nearest
 		joint.set_radius(clampf(nearest * 0.25, height * 0.002, height * 0.012))

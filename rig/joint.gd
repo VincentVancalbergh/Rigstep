@@ -7,6 +7,8 @@ signal grabbed(joint: Joint)
 @export var selected_material: Material
 
 var bone := -1
+## Distance to the nearest other joint.
+var spacing := 0.0
 var selected := false:
 	set(value):
 		selected = value

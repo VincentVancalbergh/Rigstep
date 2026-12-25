@@ -3,8 +3,13 @@ extends Node3D
 
 var _selected: Joint
 var _dragging := false
+var _ring: RotationRing
 var _positions_before_drag: PackedVector3Array
+var _rolls_before_drag: PackedFloat32Array
+var _pose_before_drag: Array[Transform3D]
 var _undo := UndoRedo.new()
+# Test poses never change the skeleton, so they have their own history.
+var _pose_undo := UndoRedo.new()
 
 @onready var camera: FlyCamera = $FlyCamera
 @onready var model: Model = $Model
@@ -18,6 +23,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_undo.free()
+	_pose_undo.free()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -25,14 +31,26 @@ func _unhandled_input(event: InputEvent) -> void:
 		_drag_joint(event.position)
 	elif event.is_action_released("select") and _dragging:
 		_drop_joint()
+	elif event is InputEventMouseMotion and _ring:
+		_drag_ring(event.position)
+	elif event.is_action_released("select") and _ring:
+		_drop_ring()
 	elif event.is_action_pressed("focus"):
 		_focus()
 	elif event.is_action_pressed("toggle_mirror"):
 		%Mirror.button_pressed = not %Mirror.button_pressed
-	elif event.is_action_pressed("redo", false, true) and not _dragging:
-		_undo.redo()
-	elif event.is_action_pressed("undo", false, true) and not _dragging:
-		_undo.undo()
+	elif event.is_action_pressed("redo", false, true) and not _is_dragging():
+		_get_history().redo()
+	elif event.is_action_pressed("undo", false, true) and not _is_dragging():
+		_get_history().undo()
+
+
+func _is_dragging() -> bool:
+	return _dragging or _ring != null
+
+
+func _get_history() -> UndoRedo:
+	return _pose_undo if %TestPose.button_pressed else _undo
 
 
 func import_model(path: String) -> void:
@@ -64,6 +82,7 @@ func export_model(path: String) -> void:
 func _remove_skeleton() -> void:
 	_selected = null
 	_dragging = false
+	_ring = null
 	%TestPose.button_pressed = false
 	rig.clear()
 	%Bones.clear()
@@ -148,6 +167,7 @@ func _select(joint: Joint) -> void:
 	_selected = joint
 	_selected.selected = true
 	_update_shown_joints()
+	_update_rings()
 	var item: TreeItem = %Bones.get_root()
 	while item and item.get_metadata(0) != joint.bone:
 		item = item.get_next_in_tree()
@@ -165,11 +185,16 @@ func _update_shown_joints() -> void:
 	rig.show_branch(_selected.bone if _selected and %OnlySelected.button_pressed else -1)
 
 
+func _update_rings() -> void:
+	rig.show_rings(_selected.bone if _selected else -1, %TestPose.button_pressed)
+
+
 func _on_joint_grabbed(joint: Joint) -> void:
 	_select(joint)
 	# The click arrives one physics frame late, so the button may be up again.
 	_dragging = Input.is_action_pressed("select")
 	_positions_before_drag = rig.joint_positions.duplicate()
+	_pose_before_drag = rig.get_pose()
 
 
 func _drag_joint(mouse: Vector2) -> void:
@@ -192,6 +217,9 @@ func _drag_joint(mouse: Vector2) -> void:
 
 func _drop_joint() -> void:
 	_dragging = false
+	if %TestPose.button_pressed:
+		_record_pose()
+		return
 	if rig.joint_positions == _positions_before_drag:
 		return
 	_undo.create_action("Move Joint")
@@ -209,6 +237,55 @@ func _set_joints(positions: PackedVector3Array) -> void:
 		_update_view()
 	elif rig.is_skinned() or skinner.is_busy():
 		_compute_weights()
+
+
+func _on_ring_grabbed(ring: RotationRing) -> void:
+	_ring = ring if Input.is_action_pressed("select") else null
+	_rolls_before_drag = rig.bone_rolls.duplicate()
+	_pose_before_drag = rig.get_pose()
+
+
+func _drag_ring(mouse: Vector2) -> void:
+	var angle := _ring.drag(mouse)
+	if %TestPose.button_pressed:
+		rig.turn_joint(_selected.bone, _ring.get_axis(), angle, %Mirror.button_pressed)
+		return
+	_show_unskinned()
+	rig.roll_bone(_selected.bone, angle, %Mirror.button_pressed)
+	var degrees := roundi(rad_to_deg(rig.bone_rolls[_selected.bone]))
+	%Status.text = "Roll of %s: %d°" % [rig.get_bone_name(_selected.bone), degrees]
+
+
+func _drop_ring() -> void:
+	_ring = null
+	if %TestPose.button_pressed:
+		_record_pose()
+		return
+	if rig.bone_rolls == _rolls_before_drag:
+		_update_view()
+		return
+	_undo.create_action("Roll Bone")
+	_undo.add_do_method(_set_rolls.bind(rig.bone_rolls.duplicate()))
+	_undo.add_undo_method(_set_rolls.bind(_rolls_before_drag))
+	_undo.commit_action()
+
+
+# Rolling a bone does not change which parts of the model it moves.
+func _set_rolls(rolls: PackedFloat32Array) -> void:
+	rig.set_bone_rolls(rolls)
+	if rig.is_skinned():
+		skinner.rebind(model, rig)
+	_update_view()
+
+
+func _record_pose() -> void:
+	var pose := rig.get_pose()
+	if pose == _pose_before_drag:
+		return
+	_pose_undo.create_action("Pose Joint")
+	_pose_undo.add_do_method(rig.set_pose.bind(pose))
+	_pose_undo.add_undo_method(rig.set_pose.bind(_pose_before_drag))
+	_pose_undo.commit_action()
 
 
 # The weights belong to the old joints, so do not show them while joints move.
@@ -233,12 +310,14 @@ func _compute_weights() -> void:
 
 func _on_skinner_finished() -> void:
 	_update_view()
-	if _dragging and not %TestPose.button_pressed:
+	if _is_dragging() and not %TestPose.button_pressed:
 		_show_unskinned()
 	%Status.text = "Weights are ready. Turn on Test Pose and drag a joint to try them."
 
 
 func _on_test_pose_toggled(enabled: bool) -> void:
+	_pose_undo.clear_history()
 	rig.reset_pose()
+	_update_rings()
 	if enabled:
-		%Status.text = "Drag a joint to bend the model. Turn off Test Pose to go back."
+		%Status.text = "Drag a joint or one of its rings to bend the model. Turn off Test Pose to go back."

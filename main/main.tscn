@@ -86,7 +86,7 @@ text = "Add Skeleton"
 [node name="Mirror" type="CheckBox" parent="UI/Layout/Toolbar/Buttons"]
 unique_name_in_owner = true
 layout_mode = 2
-tooltip_text = "Move the joint on the other side of the body too."
+tooltip_text = "Move and turn the joint on the other side of the body too."
 focus_mode = 0
 button_pressed = true
 text = "Mirror"
@@ -119,7 +119,7 @@ text = "Compute Weights"
 [node name="TestPose" type="CheckBox" parent="UI/Layout/Toolbar/Buttons"]
 unique_name_in_owner = true
 layout_mode = 2
-tooltip_text = "Drag joints to bend the model. The skeleton itself does not change."
+tooltip_text = "Drag joints or their rings to bend the model. The skeleton itself does not change."
 focus_mode = 0
 text = "Test Pose"
 
@@ -178,6 +178,7 @@ ok_button_text = "Use Its Skeleton"
 cancel_button_text = "Start Without"
 
 [connection signal="joint_grabbed" from="Rig" to="." method="_on_joint_grabbed"]
+[connection signal="ring_grabbed" from="Rig" to="." method="_on_ring_grabbed"]
 [connection signal="finished" from="Skinner" to="." method="_on_skinner_finished"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/Import" to="UI/ImportDialog" method="popup_centered_ratio"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/AddSkeleton" to="." method="_on_add_skeleton_pressed"]

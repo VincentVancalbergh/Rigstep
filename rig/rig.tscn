@@ -1,8 +1,9 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://rig/rig.gd" id="1"]
 [ext_resource type="SkeletonProfile" path="res://rig/humanoid.tres" id="2"]
 [ext_resource type="PackedScene" path="res://rig/joint.tscn" id="3"]
+[ext_resource type="PackedScene" path="res://rig/rotation_rings.tscn" id="4"]
 
 [node name="Rig" type="Skeleton3D"]
 script = ExtResource("1")
@@ -12,3 +13,7 @@ joint_scene = ExtResource("3")
 [node name="Joints" type="Node3D" parent="."]
 
 [node name="Meshes" type="Node3D" parent="."]
+
+[node name="Rings" parent="." instance=ExtResource("4")]
+
+[connection signal="grabbed" from="Rings" to="." method="_on_ring_grabbed"]

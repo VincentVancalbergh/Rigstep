@@ -41,6 +41,7 @@ func _initialize() -> void:
 			_check(false, "rest of %s matches its joint" % rig.get_bone_name(bone))
 
 	await _check_toggles(main)
+	_check_roll(main)
 
 	skinner.skin(model, rig)
 	await skinner.finished
@@ -51,6 +52,8 @@ func _initialize() -> void:
 	await skinner.finished
 	_check(_get_weights(rig) != before, "weights follow a moved joint")
 
+	_check_skinned_roll(main)
+	_check_test_pose(main)
 	_check_export(rig)
 	await _check_existing_skeleton(main, folder)
 	await process_frame
@@ -92,6 +95,101 @@ func _check_toggles(main: Node) -> void:
 	main._drag_joint(mouse)
 	_check(absf(rig.joint_positions[knee].z) < 0.05, "a joint snaps to the middle of the model")
 	rig.set_joint_positions(original)
+
+
+func _check_roll(main: Node) -> void:
+	var rig: Rig = main.get_node("Rig")
+	var left := rig.find_bone("LeftLowerArm")
+	var right := rig.find_bone("RightLowerArm")
+	var before := rig.get_bone_global_rest(left).basis
+	var hand := rig.get_bone_global_rest(rig.find_bone("LeftHand"))
+	var along := (rig.joint_positions[rig.find_bone("LeftHand")] - rig.joint_positions[left]).normalized()
+	rig.roll_bone(left, 0.5, true)
+	var after := rig.get_bone_global_rest(left).basis
+	_check(after.is_equal_approx(Basis(along, 0.5) * before), "a bone rolls around its own length")
+	_check(rig.get_bone_global_rest(rig.find_bone("LeftHand")).is_equal_approx(hand), "rolling a bone leaves its children")
+	_check(_is_mirrored(after, rig.get_bone_global_rest(right).basis), "the other bone rolls the opposite way")
+	rig.roll_bone(left, -0.5, true)
+
+	var head := rig.find_bone("Head")
+	var eye := rig.find_bone("LeftEye")
+	var original := rig.joint_positions.duplicate()
+	var head_basis := rig.get_bone_global_rest(head).basis
+	rig.move_joint(eye, rig.joint_positions[eye] + Vector3(0, 0, 0.06), true)
+	_check(rig.get_bone_global_rest(head).basis.is_equal_approx(head_basis), "moving the eyes does not tilt the head")
+	rig.set_joint_positions(original)
+
+
+func _check_skinned_roll(main: Node) -> void:
+	var rig: Rig = main.get_node("Rig")
+	var model: Model = main.get_node("Model")
+	var bone := rig.find_bone("LeftLowerArm")
+	var weights := _get_weights(rig)
+	var rest := rig.get_bone_global_rest(bone)
+	main._rolls_before_drag = rig.bone_rolls.duplicate()
+	rig.roll_bone(bone, 0.5, true)
+	main._drop_ring()
+	var skin: Skin = rig.meshes.get_child(0).skin
+	var in_place := rig.get_bone_global_rest(bone) * skin.get_bind_pose(bone)
+	_check(in_place.is_equal_approx(model.get_meshes()[0].transform), "rolling a bone does not bend the model")
+	_check(_get_weights(rig) == weights and rig.meshes.visible, "rolling a bone keeps the weights")
+	main._get_history().undo()
+	_check(rig.get_bone_global_rest(bone).is_equal_approx(rest), "a roll can be undone")
+	main._get_history().redo()
+	_check(not rig.get_bone_global_rest(bone).is_equal_approx(rest), "a roll can be redone")
+	_check_undo_steps(main, bone)
+
+
+# Two steps in a row, because the second one must not change the first.
+func _check_undo_steps(main: Node, bone: int) -> void:
+	var rig: Rig = main.get_node("Rig")
+	var rolls: Array[PackedFloat32Array] = [rig.bone_rolls.duplicate()]
+	for i in 2:
+		main._rolls_before_drag = rig.bone_rolls.duplicate()
+		rig.roll_bone(bone, 0.3, true)
+		main._drop_ring()
+		rolls.append(rig.bone_rolls.duplicate())
+	main._get_history().undo()
+	main._get_history().undo()
+	_check(rig.bone_rolls == rolls[0], "two rolls can be undone")
+	main._get_history().redo()
+	_check(rig.bone_rolls == rolls[1], "the first roll can be redone")
+	main._get_history().redo()
+	_check(rig.bone_rolls == rolls[2], "the second roll can be redone")
+
+
+func _check_test_pose(main: Node) -> void:
+	var rig: Rig = main.get_node("Rig")
+	var test_pose: CheckBox = main.get_node("%TestPose")
+	var left := rig.find_bone("LeftUpperArm")
+	var right := rig.find_bone("RightUpperArm")
+	main._select(rig.get_joint(left))
+	_check(rig.rings.visible and not rig.rings.turn_x.visible, "only the roll ring shows while fitting")
+	test_pose.button_pressed = true
+	_check(rig.rings.turn_x.visible and rig.rings.turn_z.visible, "all rings show in a test pose")
+	var rest := rig.get_bone_global_rest(left)
+	main._pose_before_drag = rig.get_pose()
+	rig.turn_joint(left, Vector3(1, 2, 3).normalized(), 0.7, true)
+	main._drop_ring()
+	var hands := [rig.get_bone_global_pose(rig.find_bone("LeftHand")), rig.get_bone_global_pose(rig.find_bone("RightHand"))]
+	_check((hands[0].origin * Vector3(-1, 1, 1)).distance_to(hands[1].origin) < 0.001, "the other arm turns along")
+	_check(_is_mirrored(rig.get_bone_global_pose(left).basis, rig.get_bone_global_pose(right).basis), "the other joint is mirrored")
+	_check(rig.get_bone_global_rest(left).is_equal_approx(rest), "a test pose does not change the skeleton")
+	main._get_history().undo()
+	_check(rig.get_bone_global_pose(left).is_equal_approx(rest), "a test pose can be undone")
+	main._get_history().redo()
+	test_pose.button_pressed = false
+	_check(rig.get_bone_global_pose(left).is_equal_approx(rest), "leaving the test pose resets it")
+
+
+# Mirrored axes may point the opposite way: a basis cannot be mirrored itself.
+func _is_mirrored(left: Basis, right: Basis) -> bool:
+	var flip := Basis.from_scale(Vector3(-1, 1, 1))
+	var mirrored := flip * left
+	for column in 3:
+		if absf(absf(mirrored[column].normalized().dot(right[column].normalized())) - 1.0) > 0.001:
+			return false
+	return true
 
 
 # Exports the rig, imports it again and keeps its skeleton.
