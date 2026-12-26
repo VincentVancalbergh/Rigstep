@@ -59,17 +59,31 @@ func _finish(points: PackedVector2Array) -> void:
 		curve.add_point(point)
 	if curve.get_baked_length() < MIN_LENGTH:
 		return
+	var result := trace(points, camera, snap_to_middle.button_pressed)
+	if result.is_empty():
+		missed.emit()
+	else:
+		drawn.emit(result)
+
+
+## Finds the line in the model under [param points], which are places on the
+## screen of [param from]. The line runs through the middle of the model or just
+## below its surface. It is empty when it misses the model.
+func trace(points: PackedVector2Array, from: Camera3D, in_middle: bool) -> PackedVector3Array:
+	var curve := Curve2D.new()
+	for point in points:
+		curve.add_point(point)
+	var max_depth := INF if in_middle else model.get_bounds().size.y * SKIN_DEPTH
 	var origins := PackedVector3Array()
 	var directions := PackedVector3Array()
 	var depths := PackedFloat32Array()
 	for i in SAMPLES:
 		var mouse := curve.sample_baked(curve.get_baked_length() * i / (SAMPLES - 1))
-		origins.append(camera.project_ray_origin(mouse))
-		directions.append(camera.project_ray_normal(mouse))
-		depths.append(_find_depth(origins[i], directions[i]))
+		origins.append(from.project_ray_origin(mouse))
+		directions.append(from.project_ray_normal(mouse))
+		depths.append(_find_depth(origins[i], directions[i], max_depth))
 	if not _fill_gaps(depths):
-		missed.emit()
-		return
+		return []
 	var result := PackedVector3Array()
 	for i in SAMPLES:
 		var sum := 0.0
@@ -78,12 +92,11 @@ func _finish(points: PackedVector2Array) -> void:
 		for j in range(i - reach, i + reach + 1):
 			sum += depths[j]
 		result.append(origins[i] + directions[i] * sum / (reach * 2 + 1))
-	drawn.emit(result)
+	return result
 
 
 # How far from the camera the line is, or INF next to the model.
-func _find_depth(from: Vector3, direction: Vector3) -> float:
-	var max_depth := INF if snap_to_middle.button_pressed else model.get_bounds().size.y * SKIN_DEPTH
+func _find_depth(from: Vector3, direction: Vector3, max_depth: float) -> float:
 	var middle: Variant = model.find_middle(from, direction, max_depth)
 	return INF if middle == null else from.distance_to(middle)
 

@@ -1,3 +1,4 @@
+class_name Main
 extends Node3D
 ## Connects the toolbar and the mouse to the model and its rig.
 
@@ -7,6 +8,11 @@ const ARROW_SPEED := 0.25
 const EXAMPLE := "res://example/character.glb"
 # Tells a second copy of the app to show the example.
 const EXAMPLE_ARGUMENT := "--example"
+# Tells the app to pass on commands from an AI app, instead of opening a window.
+const BRIDGE_ARGUMENT := "--mcp"
+
+## The file that was imported last.
+var model_path := ""
 
 var _selected: Joint
 var _dragging := false
@@ -32,6 +38,9 @@ var _lasting_steps: Array[Dictionary] = []
 
 
 func _ready() -> void:
+	if BRIDGE_ARGUMENT in OS.get_cmdline_user_args():
+		get_tree().change_scene_to_file.call_deferred("res://commands/mcp_bridge.tscn")
+		return
 	_update_view()
 	if EXAMPLE_ARGUMENT in OS.get_cmdline_user_args():
 		show_example()
@@ -59,9 +68,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("toggle_mirror"):
 		%Mirror.button_pressed = not %Mirror.button_pressed
 	elif event.is_action_pressed("redo", false, true) and not _is_dragging():
-		_get_history().redo()
+		redo()
 	elif event.is_action_pressed("undo", false, true) and not _is_dragging():
-		_get_history().undo()
+		undo()
 
 
 func _is_dragging() -> bool:
@@ -72,22 +81,62 @@ func _get_history() -> UndoRedo:
 	return _pose_undo if %TestPose.button_pressed else _undo
 
 
+## Returns the name of what was undone, or an empty text when there is nothing.
+func undo() -> String:
+	var history := _get_history()
+	var action := history.get_current_action_name() if history.has_undo() else ""
+	history.undo()
+	return action
+
+
+func redo() -> String:
+	var history := _get_history()
+	return history.get_current_action_name() if history.redo() else ""
+
+
+## True while the user does something that another change would disturb.
+func is_user_busy() -> bool:
+	return _is_dragging() or %SkeletonDialog.visible or %SkeletonOptions.visible
+
+
+func is_mirrored() -> bool:
+	return %Mirror.button_pressed
+
+
+func is_test_posing() -> bool:
+	return %TestPose.button_pressed
+
+
+func get_status() -> String:
+	return %Status.text
+
+
+func get_selected_bone() -> int:
+	return _selected.bone if _selected else -1
+
+
+func select_bone(bone: int) -> void:
+	_select(rig.get_joint(bone))
+
+
 func import_model(path: String) -> void:
-	if _load_model(path) and model.source_rig:
+	if load_model(path) and model.source_rig:
 		_ask_about_skeleton()
 
 
 ## Shows a finished character, to see how its joints and weights are done.
 func show_example() -> void:
-	if not _load_model(EXAMPLE):
+	if not load_model(EXAMPLE):
 		return
 	get_window().title = "Rigstep - Example"
-	_use_source_skeleton()
+	use_source_skeleton()
 	_select(rig.get_joint(rig.find_bone("upperarm_l")))
 	%Status.text = "This is a finished example. Select a joint to see where it sits and what it moves, or turn on Test Pose to bend it."
 
 
-func _load_model(path: String) -> bool:
+## Opens a model without asking anything. Returns false when that fails, and the
+## status bar then tells why.
+func load_model(path: String) -> bool:
 	if skinner.is_busy():
 		%Status.text = "Wait until the weights are ready before importing another model."
 		return false
@@ -95,6 +144,7 @@ func _load_model(path: String) -> bool:
 	if error != OK:
 		%Status.text = "Could not import %s: %s." % [path.get_file(), error_string(error)]
 		return false
+	model_path = path
 	_remove_skeleton()
 	controls.set_model_height(model.get_bounds().size.y)
 	_focus()
@@ -116,7 +166,7 @@ func _on_open_example_pressed() -> void:
 		%Status.text = "Could not open a second window for the example."
 
 
-func export_model(path: String) -> void:
+func export_model(path: String) -> Error:
 	if path.get_extension().to_lower() not in ["glb", "gltf"]:
 		path += ".glb"
 	var error := RigExporter.save(rig, path)
@@ -124,6 +174,7 @@ func export_model(path: String) -> void:
 		%Status.text = "Exported %s." % path
 	else:
 		%Status.text = "Could not export %s: %s." % [path, error_string(error)]
+	return error
 
 
 func _remove_skeleton() -> void:
@@ -176,10 +227,11 @@ func _ask_about_skeleton() -> void:
 
 
 func _on_skeleton_dialog_confirmed() -> void:
-	_use_source_skeleton()
+	use_source_skeleton()
 
 
-func _use_source_skeleton() -> void:
+## Uses the skeleton that came with the file.
+func use_source_skeleton() -> void:
 	_remove_skeleton()
 	rig.create_from_source(model.source_rig, model.get_bounds())
 	if model.source_rig.has_weights:
@@ -192,6 +244,12 @@ func _use_source_skeleton() -> void:
 
 
 func _on_skeleton_options_confirmed() -> void:
+	add_skeleton()
+
+
+## Adds the skeleton that is chosen in the dialog for it. Returns what the user has
+## to know about it, if anything.
+func add_skeleton() -> String:
 	var options: SkeletonOptions = %SkeletonOptions
 	_remove_skeleton()
 	%Status.text = "Fitting the skeleton to the model..."
@@ -216,6 +274,7 @@ func _on_skeleton_options_confirmed() -> void:
 	_fill_bone_tree()
 	_update_view()
 	%Status.text = note + "Drag the joints onto the model. Hold Shift to leave the child joints where they are."
+	return note
 
 
 func _fill_bone_tree() -> void:
@@ -280,12 +339,17 @@ func _explain_chain() -> void:
 
 # The parent stays selected, to draw the next chain on it.
 func _on_chain_drawer_drawn(line: PackedVector3Array) -> void:
-	if not _selected:
+	if _selected:
+		add_chain(line, bone_panel.get_chain_name(), bone_panel.get_bone_count(), is_mirrored())
+	else:
 		_explain_chain()
-		return
+
+
+## Adds a row of bones along a line to the selected bone.
+func add_chain(line: PackedVector3Array, chain_name: String, count: int, mirror: bool) -> void:
 	var before := rig.get_bone_count()
 	var bones := rig.get_bones()
-	var first := rig.add_chain(bones, _selected.bone, bone_panel.get_chain_name(), line, bone_panel.get_bone_count(), %Mirror.button_pressed, model.contains)
+	var first := rig.add_chain(bones, _selected.bone, chain_name, line, count, mirror, model.contains)
 	_change_bones("Add Chain", bones, _get_paint())
 	var note := ""
 	if rig.keeps_weights:
@@ -298,9 +362,14 @@ func _on_chain_drawer_missed() -> void:
 
 
 func _on_remove_bone_pressed() -> void:
-	var removed := PackedInt32Array([_selected.bone])
-	var twin := rig.get_twin(_selected.bone)
-	if %Mirror.button_pressed and twin >= 0:
+	remove_bone(_selected.bone, is_mirrored())
+
+
+## Removes an added bone, with everything below it.
+func remove_bone(bone: int, mirror: bool) -> void:
+	var removed := PackedInt32Array([bone])
+	var twin := rig.get_twin(bone)
+	if mirror and twin >= 0:
 		removed.append(twin)
 	var bones := Rig.Bones.new()
 	var numbers := rig.remove_from(bones, removed)
@@ -309,12 +378,12 @@ func _on_remove_bone_pressed() -> void:
 	var old_paint := _get_paint()
 	for point: int in old_paint:
 		var painted := {}
-		for bone: int in old_paint[point]:
-			if numbers.has(bone):
-				painted[numbers[bone]] = old_paint[point][bone]
+		for old: int in old_paint[point]:
+			if numbers.has(old):
+				painted[numbers[old]] = old_paint[point][old]
 		if painted:
 			paint[point] = painted
-	var parent := rig.get_bone_name(rig.get_bone_parent(_selected.bone))
+	var parent := rig.get_bone_name(rig.get_bone_parent(bone))
 	_change_bones("Remove Bone", bones, paint)
 	_select(rig.get_joint(rig.find_bone(parent)))
 
@@ -326,32 +395,34 @@ func _on_rename_bone_pressed() -> void:
 func _on_bones_item_edited() -> void:
 	var item: TreeItem = %Bones.get_edited()
 	var bone: int = item.get_metadata(0)
-	_rename_bone(bone, item.get_text(0))
+	rename_bone(bone, item.get_text(0), is_mirrored())
 	# The new name can be refused, or cleaned up.
 	item.set_text(0, rig.get_bone_name(bone))
 
 
-func _rename_bone(bone: int, to: String) -> void:
+## Returns false when the name cannot be used, and the status bar then tells why.
+func rename_bone(bone: int, to: String, mirror: bool) -> bool:
 	var old := rig.get_bones().names
 	var names := old.duplicate()
 	names[bone] = to.strip_edges().validate_node_name()
 	var twin := rig.get_twin(bone)
-	if %Mirror.button_pressed and twin >= 0:
+	if mirror and twin >= 0:
 		var twin_names := rig.get_twin_names(names[bone])
 		if twin_names.is_empty():
 			%Status.text = "Mirror needs Left or Right in the name. Turn Mirror off to rename only this bone."
-			return
+			return false
 		names[twin] = twin_names[0]
 	for i: int in [bone, twin]:
 		if i >= 0 and (names[i].is_empty() or names.count(names[i]) > 1):
 			%Status.text = "Every bone needs a name of its own."
-			return
+			return false
 	if names == old:
-		return
+		return true
 	_undo.create_action("Rename Bone")
 	_undo.add_do_method(_set_names.bind(names))
 	_undo.add_undo_method(_set_names.bind(old))
 	_undo.commit_action()
+	return true
 
 
 func _set_names(names: PackedStringArray) -> void:
@@ -470,6 +541,35 @@ func _on_controls_drag_ended() -> void:
 	_finish_drag()
 
 
+## Moves a joint in one step.
+func move_joint(bone: int, to: Vector3, mirror: bool, alone: bool) -> void:
+	%TestPose.button_pressed = false
+	select_bone(bone)
+	_start_drag()
+	rig.move_joint(bone, to, mirror, alone)
+	_finish_drag()
+
+
+## Gives a bone another roll in one step, in radians.
+func roll_bone(bone: int, roll: float, mirror: bool) -> void:
+	%TestPose.button_pressed = false
+	select_bone(bone)
+	_start_drag()
+	rig.roll_bone(bone, roll - rig.bone_rolls[bone], mirror)
+	_finish_drag()
+
+
+## Starts a test pose from the normal one, in one step. Every turn has a bone, an
+## axis and an angle in radians. Without turns, the test pose is over.
+func pose(turns: Array[Dictionary], mirror: bool) -> void:
+	%TestPose.button_pressed = not turns.is_empty()
+	_start_drag()
+	rig.reset_pose()
+	for turn in turns:
+		rig.turn_joint(turn.bone, turn.axis, turn.angle, mirror)
+	_finish_drag()
+
+
 # Remembers everything that a drag can change, to undo it later.
 func _start_drag() -> void:
 	_positions_before_drag = rig.joint_positions.duplicate()
@@ -535,6 +635,11 @@ func _show_unskinned() -> void:
 
 
 func _on_skin_pressed() -> void:
+	start_weights()
+
+
+## Computes the weights, and removes those that were made by hand.
+func start_weights() -> void:
 	var paint := skinner.weights.get_painted() if rig.is_skinned() else {}
 	if paint.is_empty() and not rig.keeps_weights:
 		_compute_weights()
@@ -586,6 +691,16 @@ func _update_weights() -> void:
 
 func _on_show_weights_toggled(_enabled: bool) -> void:
 	_update_weights()
+
+
+## Changes the reach of a bone in one step, where 1 is normal.
+func set_reach(bone: int, reach: float, mirror: bool) -> void:
+	select_bone(bone)
+	_on_reach_drag_started()
+	rig.set_bone_reach(bone, reach, mirror)
+	_update_weights()
+	_reweigh()
+	_on_reach_drag_ended(true)
 
 
 func _on_reach_drag_started() -> void:
@@ -671,3 +786,29 @@ func _on_test_pose_toggled(enabled: bool) -> void:
 	if enabled:
 		bone_panel.stop_adding()
 		%Status.text = "Drag a joint, or a ring in the corner, to bend the model. Turn off Test Pose to go back."
+
+
+# --- Other programs ---
+
+
+## Takes a picture of the model for another program. With a bone in [param
+## weights_of], the colors show what that bone moves.
+func take_picture(picture: Picture, show_skeleton: bool, weights_of: int) -> PackedByteArray:
+	rig.show_branch(-1)
+	rig.roll_dot.visible = false
+	await get_tree().process_frame
+	weight_view.show_bone(rig, skinner.weights, weights_of)
+	var file := picture.take(show_skeleton)
+	rig.roll_dot.visible = _selected != null
+	_update_shown_joints()
+	_update_weights()
+	return file
+
+
+func _on_command_finished(command: String, result: Commands.Result) -> void:
+	if %Status.text != COMPUTING:
+		%Status.text = "AI Access: %s. %s" % [command, result.text.get_slice("\n", 0)]
+
+
+func _on_ai_access_changed(is_running: bool) -> void:
+	%AiAccess.text = "AI Access: On" if is_running else "AI Access..."

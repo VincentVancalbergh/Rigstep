@@ -1,0 +1,85 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://commands/ai_access.gd" id="1"]
+
+[node name="AiAccessDialog" type="AcceptDialog"]
+title = "AI Access"
+ok_button_text = "Close"
+script = ExtResource("1")
+
+[node name="Rows" type="VBoxContainer" parent="."]
+theme_override_constants/separation = 10
+
+[node name="Intro" type="Label" parent="Rows"]
+custom_minimum_size = Vector2(600, 0)
+layout_mode = 2
+text = "An AI app can look at the model that is open here, fit the skeleton, compute weights and test poses. You see every change and can undo most of them. Rigstep itself works without it."
+autowrap_mode = 3
+
+[node name="Enabled" type="CheckButton" parent="Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Let AI apps on this computer use this window"
+
+[node name="Problem" type="Label" parent="Rows"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(600, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.6, 0.4, 1)
+autowrap_mode = 3
+
+[node name="Privacy" type="Label" parent="Rows"]
+custom_minimum_size = Vector2(600, 0)
+layout_mode = 2
+text = "Pictures of your model go to the company behind that app. The app can also open and export files by their path. It is off again when you start Rigstep the next time."
+autowrap_mode = 3
+
+[node name="Separator" type="HSeparator" parent="Rows"]
+layout_mode = 2
+
+[node name="Choice" type="HBoxContainer" parent="Rows"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="Rows/Choice"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Connect an app (only once)"
+
+[node name="App" type="OptionButton" parent="Rows/Choice"]
+unique_name_in_owner = true
+layout_mode = 2
+selected = 0
+item_count = 4
+popup/item_0/text = "Claude Code"
+popup/item_0/id = 0
+popup/item_1/text = "Claude Desktop"
+popup/item_1/id = 1
+popup/item_2/text = "Codex and ChatGPT"
+popup/item_2/id = 2
+popup/item_3/text = "Another app"
+popup/item_3/id = 3
+
+[node name="Explanation" type="Label" parent="Rows"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(600, 0)
+layout_mode = 2
+autowrap_mode = 3
+
+[node name="Setup" type="TextEdit" parent="Rows"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 150)
+layout_mode = 2
+size_flags_vertical = 3
+editable = false
+wrap_mode = 1
+
+[node name="Copy" type="Button" parent="Rows"]
+layout_mode = 2
+size_flags_horizontal = 8
+text = "Copy"
+
+[connection signal="about_to_popup" from="." to="." method="_on_about_to_popup"]
+[connection signal="toggled" from="Rows/Enabled" to="." method="_on_enabled_toggled"]
+[connection signal="item_selected" from="Rows/Choice/App" to="." method="_on_app_selected"]
+[connection signal="pressed" from="Rows/Copy" to="." method="_on_copy_pressed"]

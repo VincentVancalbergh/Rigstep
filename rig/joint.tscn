@@ -32,11 +32,13 @@ selected_material = ExtResource("4")
 shape = SubResource("shape")
 
 [node name="Ball" type="MeshInstance3D" parent="."]
+layers = 2
 material_override = ExtResource("2")
 cast_shadow = 0
 mesh = SubResource("ball")
 
 [node name="Bone" type="MeshInstance3D" parent="."]
+layers = 2
 material_override = ExtResource("3")
 cast_shadow = 0
 mesh = SubResource("bone")

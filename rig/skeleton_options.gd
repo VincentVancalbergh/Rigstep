@@ -33,10 +33,13 @@ func is_reversed() -> bool:
 	return is_quadruped() and %Reversed.button_pressed
 
 
-func choose(template: Template) -> void:
+## Fills in the dialog.
+func choose(template: Template, neck_bones := 2, tail_bones := 4, reversed := false) -> void:
 	%Template.select(template)
 	_on_template_selected(template)
-	%Reversed.button_pressed = false
+	%NeckBones.value = neck_bones
+	%TailBones.value = tail_bones
+	%Reversed.button_pressed = reversed
 
 
 func _on_template_selected(template: int) -> void:

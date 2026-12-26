@@ -13,6 +13,8 @@ config_version=5
 config/name="Rigstep"
 config/version="0.0.0"
 run/main_scene="res://main/main.tscn"
+run/print_header=false
+run/flush_stdout_on_print=true
 config/features=PackedStringArray("4.7", "Forward Plus")
 
 [display]
@@ -122,6 +124,10 @@ redo={
 "events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":true,"meta_pressed":false,"pressed":false,"keycode":89,"physical_keycode":0,"key_label":0,"unicode":0,"location":0,"echo":false,"script":null)
 ]
 }
+
+[network]
+
+limits/tcp/connect_timeout_seconds=3
 
 [rendering]
 

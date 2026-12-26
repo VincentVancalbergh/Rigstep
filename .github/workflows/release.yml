@@ -81,7 +81,9 @@ jobs:
 
       - name: Run the tests
         if: steps.changes.outputs.count != '0'
-        run: godot --headless --path . -s tests/test_rigging.gd
+        run: |
+          godot --headless --path . -s tests/test_rigging.gd
+          godot --headless --path . -s tests/test_commands.gd
 
       - name: Build
         if: steps.changes.outputs.count != '0'

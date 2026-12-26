@@ -1,4 +1,4 @@
-[gd_scene load_steps=21 format=3]
+[gd_scene load_steps=25 format=3]
 
 [ext_resource type="Script" path="res://main/main.gd" id="1"]
 [ext_resource type="PackedScene" path="res://camera/fly_camera.tscn" id="2"]
@@ -15,6 +15,10 @@
 [ext_resource type="PackedScene" path="res://rig/skeleton_options.tscn" id="12"]
 [ext_resource type="PackedScene" path="res://rig/chain_drawer.tscn" id="13"]
 [ext_resource type="PackedScene" path="res://rig/bone_panel.tscn" id="14"]
+[ext_resource type="Script" path="res://commands/commands.gd" id="15"]
+[ext_resource type="PackedScene" path="res://commands/picture.tscn" id="16"]
+[ext_resource type="Script" path="res://commands/command_server.gd" id="17"]
+[ext_resource type="PackedScene" path="res://commands/ai_access.tscn" id="18"]
 
 [sub_resource type="ProceduralSkyMaterial" id="sky_material"]
 sky_top_color = Color(0.2, 0.22, 0.26, 1)
@@ -49,6 +53,7 @@ transform = Transform3D(0.866, -0.3214, 0.383, 0, 0.766, 0.6428, -0.5, -0.5567, 
 shadow_enabled = true
 
 [node name="Grid" type="MeshInstance3D" parent="."]
+layers = 4
 cast_shadow = 0
 mesh = SubResource("grid")
 
@@ -78,6 +83,16 @@ mirror = NodePath("../UI/Layout/Toolbar/Buttons/Mirror")
 camera = NodePath("../FlyCamera")
 model = NodePath("../Model")
 snap_to_middle = NodePath("../UI/Layout/Toolbar/Buttons/SnapToMiddle")
+
+[node name="Commands" type="Node" parent="." node_paths=PackedStringArray("main")]
+script = ExtResource("15")
+main = NodePath("..")
+
+[node name="Picture" parent="Commands" instance=ExtResource("16")]
+
+[node name="CommandServer" type="Node" parent="." node_paths=PackedStringArray("commands")]
+script = ExtResource("17")
+commands = NodePath("../Commands")
 
 [node name="UI" type="CanvasLayer" parent="."]
 
@@ -252,11 +267,23 @@ scrollable = false
 [node name="StatusBar" type="PanelContainer" parent="UI/Layout"]
 layout_mode = 2
 
-[node name="Status" type="Label" parent="UI/Layout/StatusBar"]
+[node name="Row" type="HBoxContainer" parent="UI/Layout/StatusBar"]
+layout_mode = 2
+
+[node name="Status" type="Label" parent="UI/Layout/StatusBar/Row"]
 unique_name_in_owner = true
 layout_mode = 2
+size_flags_horizontal = 3
 text = "Import a glTF or GLB model to start."
 text_overrun_behavior = 3
+
+[node name="AiAccess" type="Button" parent="UI/Layout/StatusBar/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Let an AI app such as Claude, Codex or ChatGPT help with the model that is open here."
+focus_mode = 0
+flat = true
+text = "AI Access..."
 
 [node name="ImportDialog" type="FileDialog" parent="UI"]
 unique_name_in_owner = true
@@ -284,6 +311,11 @@ cancel_button_text = "Start Without"
 unique_name_in_owner = true
 visible = false
 
+[node name="AiAccessDialog" parent="UI" node_paths=PackedStringArray("server") instance=ExtResource("18")]
+unique_name_in_owner = true
+visible = false
+server = NodePath("../../CommandServer")
+
 [connection signal="joint_grabbed" from="Rig" to="." method="_on_joint_grabbed"]
 [connection signal="drag_ended" from="UI/Layout/Middle/JointControls" to="." method="_on_controls_drag_ended"]
 [connection signal="drag_started" from="UI/Layout/Middle/JointControls" to="." method="_start_drag"]
@@ -302,6 +334,9 @@ visible = false
 [connection signal="toggled" from="UI/Layout/Toolbar/Buttons/Paint" to="." method="_on_paint_toggled"]
 [connection signal="toggled" from="UI/Layout/Toolbar/Buttons/TestPose" to="." method="_on_test_pose_toggled"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/Export" to="UI/ExportDialog" method="popup_centered_ratio"]
+[connection signal="pressed" from="UI/Layout/StatusBar/Row/AiAccess" to="UI/AiAccessDialog" method="popup_centered"]
+[connection signal="command_finished" from="CommandServer" to="." method="_on_command_finished"]
+[connection signal="running_changed" from="CommandServer" to="." method="_on_ai_access_changed"]
 [connection signal="drawn" from="ChainDrawer" to="." method="_on_chain_drawer_drawn"]
 [connection signal="missed" from="ChainDrawer" to="." method="_on_chain_drawer_missed"]
 [connection signal="add_chain_toggled" from="UI/Layout/Middle/Side/BonePanel" to="." method="_on_add_chain_toggled"]

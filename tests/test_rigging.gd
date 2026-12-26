@@ -274,7 +274,7 @@ func _draw_chain(main: Node, places: Array) -> void:
 
 func _rename(main: Node, from: String, to: String) -> void:
 	var names: PackedStringArray = main.rig.get_bones().names
-	main._rename_bone(names.find(from), to)
+	main.rename_bone(names.find(from), to, main.is_mirrored())
 
 
 func _find_furthest(points: PackedVector3Array, direction: Vector3) -> Vector3:
