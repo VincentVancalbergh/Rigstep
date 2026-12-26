@@ -31,6 +31,8 @@ var _seen_triangles: Array[PackedInt32Array] = [PackedInt32Array(), PackedInt32A
 var _seen_positions: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array()]
 
 var _cell_nodes: PackedInt32Array
+# The cells that have a node, in the order of their nodes.
+var _cells: PackedInt32Array
 var _links: Array[PackedInt32Array] = []
 var _lengths: Array[PackedFloat32Array] = []
 # The same links in one row, because threads slow each other down when they
@@ -154,6 +156,18 @@ func measure(entries: Array[Entry]) -> Travel:
 	travel.distances = distances
 	travel.positions = positions
 	return travel
+
+
+## The nodes that are attached to a node.
+func get_links(node: int) -> PackedInt32Array:
+	return _links[node]
+
+
+## Where a node is: a point of the surface or the middle of a cell.
+func get_position(node: int) -> Vector3:
+	if node < _points.size():
+		return _points[node]
+	return _get_center(_cells[node - _points.size()])
 
 
 ## Attaches separate parts that no bone reaches, such as armour, to the parts
@@ -335,12 +349,12 @@ func _link_cells() -> void:
 	# A model with holes can fool a line along one axis, so two must agree.
 	_cell_nodes.resize(_inside[0].size())
 	_cell_nodes.fill(-1)
-	var cells := PackedInt32Array()
+	_cells.clear()
 	for cell in _cell_nodes.size():
 		if _inside[0][cell] + _inside[1][cell] + _inside[2][cell] >= 2:
-			_cell_nodes[cell] = _points.size() + cells.size()
-			cells.append(cell)
-	for i in cells.size():
+			_cell_nodes[cell] = _points.size() + _cells.size()
+			_cells.append(cell)
+	for i in _cells.size():
 		_links.append(PackedInt32Array())
 		_lengths.append(PackedFloat32Array())
 
@@ -362,7 +376,7 @@ func _link_cells() -> void:
 			for z in range(-1, 2):
 				if x * 9 + y * 3 + z > 0:
 					directions.append(Vector3i(x, y, z))
-	for cell in cells:
+	for cell in _cells:
 		for direction in directions:
 			var other := _step(cell, direction)
 			if other >= 0:

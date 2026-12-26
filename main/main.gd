@@ -190,19 +190,25 @@ func _use_source_skeleton() -> void:
 func _on_skeleton_options_confirmed() -> void:
 	var options: SkeletonOptions = %SkeletonOptions
 	_remove_skeleton()
+	%Status.text = "Fitting the skeleton to the model..."
+	# The first of these can come before the text is drawn.
+	await get_tree().process_frame
+	await get_tree().process_frame
 	var note := ""
-	if options.is_quadruped():
-		var turn := QuadrupedFit.new(model.get_points()).find_turn()
-		if options.is_reversed():
-			turn += PI
-		if not is_zero_approx(sin(turn / 2.0)):
-			model.turn(turn)
-			_focus()
-			note = "Rigstep turned the model to face forward. "
-		var profile := options.get_profile()
-		rig.create(model.get_bounds(), profile, QuadrupedFit.new(model.get_points()).get_positions(profile))
-	else:
-		rig.create(model.get_bounds(), options.get_profile())
+	var fit := options.create_fit(model.get_points())
+	var turn: float = fit.find_turn()
+	if options.is_reversed():
+		turn += PI
+	if absf(sin(turn / 2.0)) > 0.01:
+		model.turn(turn)
+		_focus()
+		note = "Rigstep turned the model to face forward. "
+		fit = options.create_fit(model.get_points())
+	var profile := options.get_profile()
+	var positions: PackedVector3Array = fit.get_positions(profile)
+	if positions.is_empty():
+		note += "Rigstep could not find the arms and legs, so the skeleton only has the right height. "
+	rig.create(model.get_bounds(), profile, positions)
 	_fill_bone_tree()
 	_update_view()
 	%Status.text = note + "Drag the joints onto the model. Hold Shift to leave the child joints where they are."

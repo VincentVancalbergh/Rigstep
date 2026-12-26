@@ -66,6 +66,7 @@ func _initialize() -> void:
 	await _check_existing_skeleton(main, folder)
 	_check_example(main)
 	await _check_quadrupeds(main)
+	await _check_humanoids(main)
 	await process_frame
 	main.free()
 	print("FAILED: %d" % _failures if _failures else "All tests passed.")
@@ -86,7 +87,7 @@ func _check_quadrupeds(main: Node) -> void:
 		var is_horse: bool = animal[0] == "horse"
 		options.get_node("%NeckBones").value = 3 if is_horse else 2
 		_import_animal(main, is_horse, animal[1])
-		options.confirmed.emit()
+		await _add_skeleton(main)
 		var what := "%s, turned %d degrees" % animal
 		_check(rig.get_bone_count() == (38 if is_horse else 37), "%s: it has every bone" % what)
 		_check_animal_joints(rig, what, is_horse)
@@ -96,16 +97,83 @@ func _check_quadrupeds(main: Node) -> void:
 
 	options.get_node("%Reversed").button_pressed = true
 	var head := rig.joint_positions[rig.find_bone("Head")]
-	options.confirmed.emit()
+	await _add_skeleton(main)
 	_check(rig.joint_positions[rig.find_bone("Head")].y < head.y - 0.1, "the head can be put at the other end")
 	options.choose(SkeletonOptions.Template.HUMANOID)
-	options.confirmed.emit()
+	await _add_skeleton(main)
 	_check(rig.find_bone("LeftUpperArm") >= 0, "a humanoid can replace it")
+
+
+# Accepts the dialog and waits until the skeleton is there.
+func _add_skeleton(main: Node) -> void:
+	main.get_node("%SkeletonOptions").confirmed.emit()
+	while main.get_node("Rig").get_bone_count() == 0:
+		await process_frame
+
+
+func _check_humanoids(main: Node) -> void:
+	var rig: Rig = main.get_node("Rig")
+	var options: SkeletonOptions = main.get_node("%SkeletonOptions")
+	options.choose(SkeletonOptions.Template.HUMANOID)
+	# The example has its own joints to compare with.
+	main.show_example()
+	var truth := {}
+	for bone in rig.get_bone_count():
+		truth[rig.get_bone_name(bone)] = rig.joint_positions[bone]
+	var names := {
+		pelvis = "Hips", spine_02 = "Chest", neck_01 = "Neck", Head = "Head",
+		upperarm = "UpperArm", lowerarm = "LowerArm", hand = "Hand",
+		index_01 = "IndexProximal", index_03 = "IndexDistal", pinky_02 = "LittleIntermediate", thumb_02 = "ThumbProximal",
+		thigh = "UpperLeg", calf = "LowerLeg", foot = "Foot", ball = "Toes",
+	}
+	await _add_skeleton(main)
+	for ue_name: String in names:
+		var pairs := [[ue_name, names[ue_name]]]
+		if not truth.has(ue_name):
+			pairs = [[ue_name + "_l", "Left" + names[ue_name]], [ue_name + "_r", "Right" + names[ue_name]]]
+		for pair: Array in pairs:
+			var error := rig.joint_positions[rig.find_bone(pair[1])].distance_to(truth[pair[0]])
+			_check(error < 0.06, "the example: %s is in place (off by %.3f)" % [pair[1], error])
+	_check_rests(rig, "the example")
+
+	for pose: Array in [["T-pose", 0.0, 0.0], ["A-pose", 50.0, 90.0], ["hanging arms", 80.0, 180.0]]:
+		_import_person(main, pose[1], pose[2])
+		await _add_skeleton(main)
+		var what: String = pose[0]
+		_check(rig.get_bone_count() == 56, "%s: it has every bone" % what)
+		var along := Vector3.RIGHT.rotated(Vector3.BACK, -deg_to_rad(pose[1]))
+		var shoulder := rig.joint_positions[rig.find_bone("LeftUpperArm")]
+		var hand := rig.joint_positions[rig.find_bone("LeftHand")]
+		_check(shoulder.direction_to(hand).angle_to(along) < 0.25, "%s: the arm follows the model" % what)
+		_check(shoulder.distance_to(Vector3(0.2, 1.42, 0)) < 0.1, "%s: the shoulder is in place" % what)
+		var foot := rig.joint_positions[rig.find_bone("LeftFoot")]
+		_check(foot.distance_to(Vector3(0.12, 0.08, 0)) < 0.06, "%s: the ankle is in place" % what)
+		_check(rig.joint_positions[rig.find_bone("LeftToes")].z > foot.z + 0.05, "%s: the toes point forward" % what)
+		_check_rests(rig, what)
+
+	# Not a person at all.
+	_import_animal(main, false, 0.0)
+	await _add_skeleton(main)
+	_check(rig.get_bone_count() == 56 and "could not find" in main.get_node("%Status").text, "a model without arms still gets a skeleton")
+
+
+# A person made of boxes that faces +Z before it is turned.
+func _import_person(main: Node, arm_angle: float, degrees: float) -> void:
+	var parts: Array = [
+		[Vector3(0, 1.15, 0), Vector3(0.34, 0.6, 0.2), 0.0],
+		[Vector3(0, 1.5, 0), Vector3(0.1, 0.2, 0.1), 0.0],
+		[Vector3(0, 1.67, 0.02), Vector3(0.16, 0.24, 0.2), 0.0],
+	]
+	for side: float in [-1.0, 1.0]:
+		parts.append([Vector3(side * 0.12, 0.47, 0), Vector3(0.13, 0.86, 0.14), 0.0])
+		parts.append([Vector3(side * 0.12, 0.04, 0.06), Vector3(0.1, 0.08, 0.26), 0.0])
+		var turn := Basis(Vector3.BACK, -side * deg_to_rad(arm_angle))
+		parts.append([Vector3(side * 0.2, 1.4, 0) + turn * Vector3(side * 0.3, 0, 0), Vector3(0.7, 0.08, 0.08), turn])
+	_import_boxes(main, parts, degrees)
 
 
 # An animal made of boxes that faces +Z before it is turned. Its back is at 1.
 func _import_animal(main: Node, is_horse: bool, degrees: float) -> void:
-	var scene := Node3D.new()
 	var parts: Array = [
 		[Vector3(0, 0.8, 0), Vector3(0.36, 0.4, 1.3), 0.0],
 		[Vector3(0, 0.75, -0.85), Vector3(0.08, 0.08, 0.5), -0.6],
@@ -120,6 +188,12 @@ func _import_animal(main: Node, is_horse: bool, degrees: float) -> void:
 	for x: float in [-0.12, 0.12]:
 		for z: float in [-0.5, 0.5]:
 			parts.append([Vector3(x, 0.32, z), Vector3(0.1, 0.64, 0.12), 0.0])
+	_import_boxes(main, parts, degrees)
+
+
+# Every box has a middle, a size, and an angle around X or a rotation.
+func _import_boxes(main: Node, parts: Array, degrees: float) -> void:
+	var scene := Node3D.new()
 	for part: Array in parts:
 		var box := BoxMesh.new()
 		box.size = part[1]
@@ -130,11 +204,11 @@ func _import_animal(main: Node, is_horse: bool, degrees: float) -> void:
 		var mesh := ArrayMesh.new()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, box.get_mesh_arrays())
 		mesh_instance.mesh = mesh
-		var place := Transform3D(Basis(Vector3.RIGHT, part[2]), part[0])
+		var place := Transform3D(part[2] if part[2] is Basis else Basis(Vector3.RIGHT, part[2]), part[0])
 		mesh_instance.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(degrees))) * place
 		scene.add_child(mesh_instance)
 		mesh_instance.owner = scene
-	var path := OS.get_temp_dir().path_join("rigstep_test_animal_%d.glb" % OS.get_process_id())
+	var path := OS.get_temp_dir().path_join("rigstep_test_boxes_%d.glb" % OS.get_process_id())
 	var document := GLTFDocument.new()
 	var state := GLTFState.new()
 	document.append_from_scene(scene, state)
@@ -164,15 +238,18 @@ func _check_animal_joints(rig: Rig, what: String, is_horse: bool) -> void:
 # Y runs along every bone, and one turn around X bends both sides alike.
 func _check_rests(rig: Rig, what: String) -> void:
 	var is_right := true
+	var nose := rig.find_bone("Nose")
 	for bone in rig.get_bone_count():
 		var rest := rig.get_bone_global_rest(bone)
 		is_right = is_right and rest.origin.is_equal_approx(rig.joint_positions[bone])
 		var children := rig.get_bone_children(bone)
 		if bone > 0 and children.size() == 1:
 			is_right = is_right and rest.basis.y.dot((rig.joint_positions[children[0]] - rest.origin).normalized()) > 0.999
-			is_right = is_right and rest.basis.x.x > 0.5
-	var head := rig.find_bone("Head")
-	is_right = is_right and rig.get_bone_global_rest(head).basis.y.dot((rig.joint_positions[rig.find_bone("Nose")] - rig.joint_positions[head]).normalized()) > 0.999
+			# The side of an animal's bones points left.
+			is_right = is_right and (rest.basis.x.x > 0.5 or nose < 0)
+	if nose >= 0:
+		var head := rig.find_bone("Head")
+		is_right = is_right and rig.get_bone_global_rest(head).basis.y.dot((rig.joint_positions[nose] - rig.joint_positions[head]).normalized()) > 0.999
 	_check(is_right, "%s: every bone points along itself" % what)
 
 

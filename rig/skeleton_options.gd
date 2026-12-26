@@ -23,9 +23,14 @@ func get_profile() -> SkeletonProfile:
 	return QuadrupedFit.resize_chain(profile, "Tail", int(%TailBones.value))
 
 
+## What finds the joints on the model.
+func create_fit(mesh: MeshPoints) -> RefCounted:
+	return QuadrupedFit.new(mesh) if is_quadruped() else HumanoidFit.new(mesh)
+
+
 ## True when the head is where Rigstep would look for the tail.
 func is_reversed() -> bool:
-	return %Reversed.button_pressed
+	return is_quadruped() and %Reversed.button_pressed
 
 
 func choose(template: Template) -> void:

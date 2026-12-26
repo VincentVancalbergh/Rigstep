@@ -44,6 +44,11 @@ A desktop app for Windows, macOS and Linux, built with [Godot 4](https://godoten
   - Unity (Humanoid avatar),
   - Unreal Engine (Mannequin),
   - Mixamo naming, so Mixamo animations can be retargeted.
+- **Humanoid:** Rigstep follows the arms, legs and fingers of the model from their tips to the body, and puts the joints there as a start. The arms can point sideways, hang down or be bent.
+  - The joints of the spine, neck and head follow from the hips and shoulders. Under a skirt or a coat the hips are a guess.
+  - Fingers that are apart are found one by one. Otherwise the hand gets fingers of the usual proportions, turned the way the hand points.
+  - The feet show which way the model faces. A person that faces sideways or backwards is turned to face forward (+Z), also in the export.
+  - When Rigstep cannot find two arms and two legs, the skeleton only gets the height of the model.
 - **Quadruped:** engines have no standard skeleton for animals, so Rigstep uses one of its own, with names in the style of Godot's humanoid (such as `FrontLeftUpperLeg`).
   - Hips, spine, chest, neck, head, jaw, eyes, ears and tail, with four bones per leg and a shoulder blade for each front leg. Paws and hooves use the same bones: only the height of the joints differs. The number of neck and tail bones can be chosen.
   - `Nose` marks where the head ends, so the head bone points forward instead of up. Automatic weights leave it alone, like the jaw and the eyes.
@@ -136,7 +141,7 @@ This README is the specification. A first slice is built:
 - import of glTF and GLB, with the choice to use an existing skeleton and its weights,
 - a finished example character in a second window,
 - the camera controls for mouse and keyboard,
-- a humanoid skeleton with Godot's bone names, with joint dragging, mirroring and undo,
+- a humanoid skeleton with Godot's bone names that is fitted to the model, with joint dragging, mirroring and undo,
 - automatic weights, computed again when a joint moves, with a view of the weights and a reach for every bone,
 - a quadruped skeleton that is fitted to the model, with a choice of neck and tail bones,
 - weight painting with a brush (add, subtract, smooth) or a lasso, on top of the automatic weights or those of the file,
