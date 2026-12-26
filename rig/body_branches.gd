@@ -83,7 +83,7 @@ func get_tip(branch: Branch) -> Vector3:
 func trace(branch: Branch) -> Path:
 	var path := Path.new()
 	var step := (branch.end - branch.start) / LEVELS
-	var is_inside := _get_branch_points(branch)
+	var is_inside := get_branch_points(branch)
 	var sums: Array[Vector3] = []
 	var totals: PackedFloat32Array = []
 	var pieces: Array[PackedVector3Array] = []
@@ -157,8 +157,8 @@ func _cross_triangle(first: int, distance: float) -> PackedVector3Array:
 	return ends
 
 
-# Everything that is attached to the tip without passing the start.
-func _get_branch_points(branch: Branch) -> Dictionary:
+## Everything that is attached to the tip without passing the start.
+func get_branch_points(branch: Branch) -> Dictionary:
 	var found := {branch.tip: true}
 	var waiting := PackedInt32Array([branch.tip])
 	# Just after the start, because the place where it joins belongs to both.

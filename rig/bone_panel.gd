@@ -56,8 +56,9 @@ func _on_next_part_pressed() -> void:
 		stop_adding()
 
 
-func set_bone_count(count: int) -> void:
-	%BoneCount.value = count
+## The part that the user is at, or null.
+func get_part() -> LoosePart:
+	return _parts[_part] if is_guiding() else null
 
 
 func stop_adding() -> void:

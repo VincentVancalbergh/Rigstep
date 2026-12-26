@@ -1,6 +1,10 @@
 class_name LoosePart
 ## A part of a character that swings by itself, and how to give it bones.
 
+enum Kind { HAIR, TAIL, SKIRT, CAPE }
+
+## Rigstep can look for all but hair in the shape of the model.
+var kind := Kind.HAIR
 var title := ""
 var chain_name := ""
 ## The bone it hangs on. The first one that the skeleton has is used.
@@ -11,8 +15,10 @@ var in_middle := true
 ## Where the camera looks from, as an angle around Y in degrees.
 var view_angle := 0.0
 var advice := ""
-## True when Rigstep can look for the part in the shape of the model.
-var can_be_found := false
+
+
+static func create(of_kind: Kind) -> LoosePart:
+	return [create_hair, create_tail, create_skirt, create_cape][of_kind].call()
 
 
 static func create_hair() -> LoosePart:
@@ -27,11 +33,11 @@ static func create_hair() -> LoosePart:
 
 static func create_tail() -> LoosePart:
 	var part := LoosePart.new()
+	part.kind = Kind.TAIL
 	part.title = "Tail"
 	part.chain_name = "Tail"
 	part.parents = ["Hips"]
 	part.bone_count = 5
-	part.can_be_found = true
 	part.view_angle = 90.0
 	part.advice = "Draw a line from where the tail leaves the body to its tip."
 	return part
@@ -39,6 +45,7 @@ static func create_tail() -> LoosePart:
 
 static func create_skirt() -> LoosePart:
 	var part := LoosePart.new()
+	part.kind = Kind.SKIRT
 	part.title = "Skirt or loincloth"
 	part.chain_name = "Skirt"
 	part.parents = ["Hips"]
@@ -49,6 +56,7 @@ static func create_skirt() -> LoosePart:
 
 static func create_cape() -> LoosePart:
 	var part := LoosePart.new()
+	part.kind = Kind.CAPE
 	part.title = "Cape or veil"
 	part.chain_name = "Cape"
 	part.parents = ["UpperChest", "Chest"]

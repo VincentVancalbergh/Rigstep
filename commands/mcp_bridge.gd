@@ -18,7 +18,7 @@ const TOOLS_AGE := 3600000
 
 const INSTRUCTIONS := """Rigstep gives a 3D character a skeleton and skin weights. The user has the app open and sees every change. Order of work: get_state, take_picture to see what the character is, add_skeleton, take_picture to check the joints, move_joint where needed, compute_weights, test_pose with take_picture to see how it bends, export_model.
 Rigstep finds joints with its own geometry, usually within 2% of the height. Only correct what is clearly wrong in a picture, and look again after it. A place in a picture is less exact than a position from get_bones.
-Before importing, adding a skeleton or replacing a file, ask the user when that throws away work. A tail gets its chain with add_tail. Hair, skirts and capes get chains with add_chain. Painting weights is done by the user in the app."""
+Before importing, adding a skeleton or replacing a file, ask the user when that throws away work. Tails, capes and skirts get chains with place_part, and hair with add_chain. Painting weights is done by the user in the app."""
 const NOT_OPEN := "Rigstep does not answer. Ask the user to open Rigstep, press AI Access and turn it on. When it is on already, the key may be an old one: then the setup under AI Access has to be copied again."
 
 var _key := ""

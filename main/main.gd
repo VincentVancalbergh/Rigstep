@@ -288,45 +288,108 @@ func _on_part_started(part: LoosePart) -> void:
 	camera.look_from(deg_to_rad(part.view_angle))
 	camera.focus_on(bounds.get_center(), bounds.get_longest_axis_size() * 0.65)
 	%Status.text = part.advice
-	if part.can_be_found:
+	if part.kind != LoosePart.Kind.HAIR:
 		await _place_part(part)
 
 
-# Rigstep places the chain itself when it can find the part.
+# Rigstep places the chains itself when it can find the part.
 func _place_part(part: LoosePart) -> void:
-	if not _fit:
-		%Status.text = "Looking for the %s..." % part.title.to_lower()
-		await get_tree().process_frame
-		await get_tree().process_frame
-		# The user can go on in the meantime.
-		if not bone_panel.is_guiding():
-			return
-	var line := find_tail()
-	if line.is_empty():
-		%Status.text = "Rigstep could not find the %s. %s" % [part.title.to_lower(), part.advice]
+	var what := part.title.to_lower()
+	%Status.text = "Looking for the %s..." % what
+	await get_tree().process_frame
+	await get_tree().process_frame
+	# The user can go on in the meantime.
+	if bone_panel.get_part() != part:
 		return
-	bone_panel.set_bone_count(get_tail_bone_count(line))
-	add_chain(line, part.chain_name, bone_panel.get_bone_count(), is_mirrored())
-	%Status.text = "Rigstep placed the %s. Not right? Undo it and draw it yourself. Otherwise, go on with the button on the right." % part.title.to_lower()
+	if place_part(part.kind):
+		%Status.text = "Rigstep placed the %s. Not right? Undo it and draw it yourself. Otherwise, go on with the button on the right." % what
+	else:
+		%Status.text = "Rigstep could not find the %s. %s" % [what, part.advice]
 
 
-## The line of the tail of the model, or empty when it has none that is clear
-## enough.
-func find_tail() -> PackedVector3Array:
-	var hips := rig.find_bone("Hips")
-	if hips < 0:
-		return PackedVector3Array()
+## Looks for a loose part in the shape of the model and gives it chains, in one
+## step for undo. The number of bones depends on the length when [param count] is
+## zero. Returns false when it finds nothing that is clear enough.
+func place_part(kind: LoosePart.Kind, count := 0) -> bool:
+	var lines := _find_part(kind)
+	if lines.is_empty():
+		return false
+	var part: LoosePart = LoosePart.create(kind)
+	for parent in part.parents:
+		if rig.find_bone(parent) >= 0:
+			select_bone(rig.find_bone(parent))
+			break
+	var bones := rig.get_bones()
+	while lines:
+		var line: PackedVector3Array = lines.pop_front()
+		var twin := _find_twin(line, lines) if is_mirrored() else -1
+		if twin >= 0:
+			lines.remove_at(twin)
+		var bone_count := count if count else _count_bones(line, kind)
+		rig.add_chain(bones, _selected.bone, part.chain_name, line, bone_count, is_mirrored(), func(_at: Vector3) -> bool: return twin >= 0)
+	_change_bones("Place %s" % part.chain_name, bones, _get_paint())
+	return true
+
+
+func _find_part(kind: LoosePart.Kind) -> Array[PackedVector3Array]:
+	var found: Array[PackedVector3Array] = []
+	if rig.find_bone("Hips") < 0 or rig.find_bone("LeftUpperArm") < 0:
+		return found
+	var hips := _get_place("Hips")
 	if not _fit:
 		_fit = HumanoidFit.new(model.get_points())
-	return _fit.find_tail(rig.joint_positions[hips])
+	if kind == LoosePart.Kind.TAIL:
+		var tail := _fit.find_tail(hips)
+		if tail:
+			found.append(tail)
+		return found
+	var cloth := ClothFit.new(model.get_points(), _fit.get_limb_points(hips, rig.find_bone("Tail_1") >= 0))
+	if kind == LoosePart.Kind.CAPE:
+		return cloth.find_cape(_get_place("LeftUpperArm"), hips)
+	if kind == LoosePart.Kind.SKIRT:
+		var legs: Array[PackedVector3Array] = []
+		for side: String in ["Left", "Right"]:
+			legs.append(PackedVector3Array([_get_place(side + "UpperLeg"), _get_place(side + "LowerLeg"), _get_place(side + "Foot")]))
+		return cloth.find_skirt(hips, legs, not _has_long_cape(hips.y))
+	return found
 
 
-## A long tail needs more bones to bend smoothly.
-func get_tail_bone_count(line: PackedVector3Array) -> int:
+func _get_place(bone_name: String) -> Vector3:
+	return rig.joint_positions[rig.find_bone(bone_name)]
+
+
+func _has_long_cape(hip_height: float) -> bool:
+	for bone in rig.get_bone_count():
+		if rig.is_added(bone) and rig.get_bone_name(bone).contains("Cape") and rig.joint_positions[bone].y < hip_height:
+			return true
+	return false
+
+
+# The line at the same place on the other side of the body, or -1.
+func _find_twin(line: PackedVector3Array, lines: Array[PackedVector3Array]) -> int:
+	var height := model.get_bounds().size.y
+	var start := rig.mirror_position(line[0])
+	if start.distance_to(line[0]) < height * 0.05:
+		return -1
+	var twin := -1
+	var nearest := height * 0.06
+	for i in lines.size():
+		var distance := lines[i][0].distance_to(start)
+		if distance < nearest and absf(lines[i][-1].y - line[-1].y) < height * 0.12:
+			nearest = distance
+			twin = i
+	return twin
+
+
+# Longer parts need more bones to bend smoothly.
+func _count_bones(line: PackedVector3Array, kind: LoosePart.Kind) -> int:
 	var length := 0.0
 	for i in range(1, line.size()):
 		length += line[i - 1].distance_to(line[i])
-	return clampi(roundi(length / model.get_bounds().size.y * 10.0), 4, 8)
+	length /= model.get_bounds().size.y
+	if kind == LoosePart.Kind.TAIL:
+		return clampi(roundi(length * 10.0), 4, 8)
+	return clampi(roundi(length * 8.0), 2, 6)
 
 
 func _on_guide_ended() -> void:

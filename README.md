@@ -137,7 +137,7 @@ An AI app such as Claude, Codex or ChatGPT can help with the model that is open 
 
 - **Who does what:** the AI app looks at pictures and decides, for example which skeleton suits the character, or where a tail needs a chain. Rigstep itself fits the joints and computes the weights, because language models are not good at exact places.
 - **AI Access** in the status bar turns it on. It is off until the user turns it on, and Rigstep remembers the choice. When two windows are open, only the first one has access. The same window shows what to give to the AI app, which is needed only once.
-- **Commands:** get the state and the bones, take a picture, import, add a skeleton, move a joint, roll a bone, add, rename and remove chains, find the tail, compute weights, set the reach, bend a test pose, undo, redo, and export. They do the same as the buttons and the mouse, so the user sees them happen and can undo them. Importing and adding a skeleton cannot be undone, like when the user does that. Painting weights is left to the user.
+- **Commands:** get the state and the bones, take a picture, import, add a skeleton, move a joint, roll a bone, add, rename and remove chains, place a tail, cape or skirt, compute weights, set the reach, bend a test pose, undo, redo, and export. They do the same as the buttons and the mouse, so the user sees them happen and can undo them. Importing and adding a skeleton cannot be undone, like when the user does that. Painting weights is left to the user.
 - **Pictures** have no perspective and a fixed size. They can show the skeleton, or what one bone moves. The AI app can point at a place in the last picture, to move a joint or to draw a chain. The camera of the user does not move.
 - An AI app cannot replace a file without saying so explicitly, and has to wait while the user is dragging something or has a question on the screen.
 - **How it works:** the AI app starts a second copy of Rigstep without a window (`rigstep --headless ++ --mcp <key>`). That copy speaks the [Model Context Protocol](https://modelcontextprotocol.io) over its standard input and output, and passes the commands on to the window over `127.0.0.1:47613`. The window only takes commands from this computer that have the key, and none from websites.
@@ -152,7 +152,11 @@ An AI app such as Claude, Codex or ChatGPT can help with the model that is open 
 - The model sees the character from the front, the side and the back. It counts arms and legs, and looks for hair, a tail, a skirt and a cape. Rigstep picks the skeleton from the counts, and says so when no skeleton fits.
 - It can be wrong, so the user sees the result and can change it before adding the skeleton. It does not place joints: Rigstep fits those to the model itself.
 - **Loose parts:** for every part that is ticked, with or without Suggest, Rigstep gets the chain ready after adding the skeleton. It selects the bone, fills in a name and a number of bones, turns the camera and tells what to draw. The user draws as many chains as needed and goes on to the next part.
-- **The tail** of a character on two legs is placed by Rigstep itself when it is ticked. It looks for something long and thin behind the hips, so a short tail, or one that touches the body or itself, still has to be drawn. The user can undo it and draw it anyway.
+- **Placed automatically:** for a character on two legs, Rigstep looks for a tail, cape or skirt itself when it is ticked, and gives it chains. The user can undo that and draw them anyway, and draws what Rigstep cannot find.
+  - A *tail* is something long and thin behind the hips. A short tail, or one that touches the body or itself, still has to be drawn.
+  - A *skirt* gets up to eight chains: the front, the back and three around every leg, each down to its own hem. A loincloth only gets the front and the back. The chains start at the hips, also when the skirt starts higher.
+  - A *cape* gets three chains, from the shoulders to the hem. The back of a coat or robe counts as a cape too.
+  - Hair is always drawn by hand.
 
 ## Using Rigstep from Brikstep
 

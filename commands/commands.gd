@@ -245,29 +245,28 @@ func add_chain(arguments: Dictionary) -> Result:
 	var line := main.chain_drawer.trace(points, picture.camera, not arguments.get("near_surface", false))
 	if line.is_empty():
 		return _fail("That line is next to the model.")
-	return _add_chain(parent, line, chain_name, int(arguments.get("bone_count", 3)), _is_mirrored(arguments))
-
-
-func add_tail(arguments: Dictionary) -> Result:
-	var hips := main.rig.find_bone("Hips")
-	if hips < 0:
-		return _no_bone("Hips")
-	if main.rig.find_bone("Tail") >= 0:
-		return _fail("This skeleton has tail bones already.")
-	var line := main.find_tail()
-	if line.is_empty():
-		return _fail("Rigstep could not find a tail. If there is one, use add_chain.")
-	return _add_chain(hips, line, "Tail", int(arguments.get("bone_count", main.get_tail_bone_count(line))), main.is_mirrored())
-
-
-func _add_chain(parent: int, line: PackedVector3Array, chain_name: String, count: int, mirror: bool) -> Result:
-	var rig := main.rig
 	var before := rig.get_bone_count()
 	main.select_bone(parent)
-	main.add_chain(line, chain_name, count, mirror)
+	main.add_chain(line, chain_name, int(arguments.get("bone_count", 3)), _is_mirrored(arguments))
+	return _list_added(before)
+
+
+func place_part(arguments: Dictionary) -> Result:
+	var rig := main.rig
+	if rig.find_bone("Hips") < 0:
+		return _no_bone("Hips")
+	if arguments.part == "tail" and rig.find_bone("Tail") >= 0:
+		return _fail("This skeleton has tail bones already.")
+	var before := rig.get_bone_count()
+	if not main.place_part(LoosePart.Kind[arguments.part.to_upper()], int(arguments.get("bone_count", 0))):
+		return _fail("Rigstep could not find a %s. If there is one, use add_chain." % arguments.part)
+	return _list_added(before)
+
+
+func _list_added(before: int) -> Result:
 	var names := PackedStringArray()
-	for bone in range(before, rig.get_bone_count()):
-		names.append(rig.get_bone_name(bone))
+	for bone in range(before, main.rig.get_bone_count()):
+		names.append(main.rig.get_bone_name(bone))
 	return Result.new("Added %s." % ", ".join(names))
 
 

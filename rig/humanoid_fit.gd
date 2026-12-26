@@ -118,17 +118,37 @@ func get_positions(profile: SkeletonProfile) -> PackedVector3Array:
 ## The middle of the tail, from where it leaves the body to its tip. Empty when
 ## there is none, or when it cannot be told from a piece of cloth.
 func find_tail(hips: Vector3) -> PackedVector3Array:
-	var best: BodyBranches.Path = null
+	var tail := _find_tail(hips)
+	return _branches.trace(tail).points if tail else PackedVector3Array()
+
+
+## The points of the mesh that belong to the arms, and to the tail when it
+## [param has_tail].
+func get_limb_points(hips: Vector3, has_tail: bool) -> Dictionary:
+	var points := {}
+	var limbs := _find_pair(_is_arm, HIP_HEIGHT)
+	var tail := _find_tail(hips) if has_tail else null
+	if tail and not limbs.has(tail):
+		limbs.append(tail)
+	for limb in limbs:
+		points.merge(_branches.get_branch_points(limb))
+	return points
+
+
+func _find_tail(hips: Vector3) -> BodyBranches.Branch:
+	var best: BodyBranches.Branch = null
+	var longest := 0.0
 	var legs := _find_pair(_is_leg, 1.0)
 	if legs.is_empty():
-		return PackedVector3Array()
+		return null
 	for limb in _branches.limbs:
 		if legs.has(limb):
 			continue
 		var path := _branches.trace(limb)
-		if _is_tail(path, hips) and (best == null or path.get_length() > best.get_length()):
-			best = path
-	return best.points if best else PackedVector3Array()
+		if path.get_length() > longest and _is_tail(path, hips):
+			longest = path.get_length()
+			best = limb
+	return best
 
 
 func _is_tail(path: BodyBranches.Path, hips: Vector3) -> bool:

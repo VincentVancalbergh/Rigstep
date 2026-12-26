@@ -135,13 +135,15 @@ const TOOLS: Array[Dictionary] = [
 		annotations = CHANGES,
 	},
 	{
-		name = "add_tail",
-		description = "Finds the tail of a model with a humanoid skeleton and gives it a chain of bones named Tail, without pointing at it. Try this first for a tail. When it cannot find one, use add_chain. A quadruped has tail bones already.",
+		name = "place_part",
+		description = "Finds a tail, cape or skirt in the shape of a model with a humanoid skeleton, and gives it chains of bones without pointing at them. Try this before add_chain, but only for a part that you see on the model. Place a cape before a skirt. Look at the result, and undo it when it is wrong.",
 		inputSchema = {
 			type = "object",
 			properties = {
-				bone_count = {type = "integer", minimum = 1, maximum = 20, description = "The default depends on the length."},
+				part = {"type": "string", "enum": ["tail", "cape", "skirt"], "description": "cape also stands for a veil or the back of a coat, and skirt for a loincloth or the lower part of a robe."},
+				bone_count = {type = "integer", minimum = 1, maximum = 20, description = "For every chain. The default depends on the length."},
 			},
+			required = ["part"],
 			additionalProperties = false,
 		},
 		annotations = CHANGES,

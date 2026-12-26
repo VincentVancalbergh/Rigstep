@@ -55,10 +55,11 @@ func get_parts() -> Array[LoosePart]:
 	# The skeleton of an animal has a tail of its own.
 	if %Tail.button_pressed and not is_quadruped():
 		parts.append(LoosePart.create_tail())
-	if %Skirt.button_pressed:
-		parts.append(LoosePart.create_skirt())
+	# The cape first, because it can hang over the back of the skirt.
 	if %Cape.button_pressed:
 		parts.append(LoosePart.create_cape())
+	if %Skirt.button_pressed:
+		parts.append(LoosePart.create_skirt())
 	return parts
 
 

@@ -31,6 +31,7 @@ func _initialize() -> void:
 	await _check_suggestion()
 	await _check_guide()
 	await _check_tail()
+	await _check_cloth()
 	DirAccess.remove_absolute(_temp)
 	DirAccess.remove_absolute(CommandServer.settings_path)
 	await process_frame
@@ -305,14 +306,14 @@ func _check_guide() -> void:
 	var panel := _main.bone_panel
 	var snap: BaseButton = _main.get_node("%SnapToMiddle")
 	_check(panel.is_guiding() and panel.is_adding_chain() and not snap.button_pressed, "the first part is ready to draw")
-	_check(_main.get_selected_bone() == rig.find_bone("Hips") and panel.get_chain_name() == "Skirt", "it hangs on the right bone")
+	_check(_main.get_selected_bone() == rig.find_bone("UpperChest") and panel.get_chain_name() == "Cape", "it hangs on the right bone")
+	panel._on_next_part_pressed()
+	_check(_main.get_selected_bone() == rig.find_bone("Hips") and panel.get_chain_name() == "Skirt", "then comes the next part")
 	_point("front")
 	var top := _commands.picture.get_point(rig.joint_positions[rig.find_bone("LeftUpperLeg")])
 	var bottom := _commands.picture.get_point(rig.joint_positions[rig.find_bone("LeftLowerLeg")])
 	_main._on_chain_drawer_drawn(_main.chain_drawer.trace([top, bottom], _commands.picture.camera, false))
 	_check(rig.find_bone("LeftSkirt_1") >= 0 and panel.is_guiding(), "after a chain, the user can draw another one")
-	panel._on_next_part_pressed()
-	_check(_main.get_selected_bone() == rig.find_bone("UpperChest") and panel.get_chain_name() == "Cape", "then comes the next part")
 	panel._on_next_part_pressed()
 	_check(not panel.is_guiding() and not panel.is_adding_chain() and snap.button_pressed, "after the last one, everything is as before")
 	_main.load_model(ProjectSettings.globalize_path("res://tests/character.glb"))
@@ -327,7 +328,7 @@ func _check_tail() -> void:
 	curve.add_point(Vector3(0, 0.4, -0.9), Vector3(0, -0.1, 0.1))
 	await _run("import_model", {path = _save_with(_create_tube(curve, 0.025))})
 	await _run("add_skeleton", {template = "humanoid"})
-	await _run("add_tail", {})
+	await _run("place_part", {part = "tail"})
 	var count := 0
 	var furthest := 0.0
 	for bone in rig.get_bone_count():
@@ -345,6 +346,7 @@ func _check_tail() -> void:
 	options.choose(SkeletonOptions.Template.HUMANOID)
 	options.get_node("%Tail").button_pressed = true
 	await _main._on_skeleton_options_confirmed()
+	await _wait()
 	_check(rig.find_bone("Tail_1") >= 0 and _main.bone_panel.is_guiding() and _main.get_status().contains("placed the tail"), "the guide places the tail itself")
 	_main.undo()
 	_check(rig.find_bone("Tail_1") < 0 and _main.bone_panel.is_guiding() and _main.get_selected_bone() == rig.find_bone("Hips"), "and the user can draw it after undoing that")
@@ -353,9 +355,74 @@ func _check_tail() -> void:
 	cloth.size = Vector3(0.2, 0.5, 0.02)
 	await _run("import_model", {path = _save_with(cloth, Vector3(0, 0.75, -0.2))})
 	await _run("add_skeleton", {template = "humanoid"})
-	await _expect_error("add_tail", {}, "could not find a tail", "a piece of cloth is not a tail")
+	await _expect_error("place_part", {part = "tail"}, "could not find a tail", "a piece of cloth is not a tail")
 	await _run("add_skeleton", {template = "quadruped"})
-	await _expect_error("add_tail", {}, "already", "an animal has a tail already")
+	await _expect_error("place_part", {part = "tail"}, "already", "an animal has a tail already")
+
+
+func _check_cloth() -> void:
+	var rig := _main.rig
+	await _run("import_model", {path = ProjectSettings.globalize_path("res://tests/character.glb")})
+	await _run("add_skeleton", {template = "humanoid"})
+	await _expect_error("place_part", {part = "skirt"}, "could not find a skirt", "bare legs are not a skirt")
+	await _expect_error("place_part", {part = "cape"}, "could not find a cape", "a bare back is not a cape")
+	var hips := rig.joint_positions[rig.find_bone("Hips")]
+	var shoulder := rig.joint_positions[rig.find_bone("LeftUpperArm")]
+	var height := _main.model.get_bounds().size.y
+
+	var skirt := CylinderMesh.new()
+	skirt.top_radius = height * 0.13
+	skirt.bottom_radius = height * 0.2
+	skirt.height = height * 0.32
+	skirt.rings = 12
+	skirt.cap_top = false
+	skirt.cap_bottom = false
+	var hem := hips.y + height * 0.02 - skirt.height
+	await _run("import_model", {path = _save_with(skirt, Vector3(hips.x, hem + skirt.height / 2.0, hips.z))})
+	await _run("add_skeleton", {template = "humanoid"})
+	var before := rig.get_bone_count()
+	await _run("place_part", {part = "skirt"})
+	var lowest := INF
+	var is_even := true
+	var roots := 0
+	for bone in range(before, rig.get_bone_count()):
+		lowest = minf(lowest, rig.get_bone_end(bone).y)
+		is_even = is_even and (rig.get_twin(bone) >= 0 or absf(rig.joint_positions[bone].x - hips.x) < height * 0.01)
+		roots += int(rig.get_bone_name(rig.get_bone_parent(bone)) == "Hips")
+	_check(roots == 8, "a skirt gets a chain on every side")
+	_check(absf(lowest - hem) < height * 0.05, "down to its hem")
+	_check(is_even, "the same on the left and the right")
+	await _run("undo", {})
+	_check(rig.get_bone_count() == before, "undo takes all of them away at once")
+
+	var cape := BoxMesh.new()
+	cape.size = Vector3(height * 0.3, height * 0.6, height * 0.01)
+	cape.subdivide_height = 20
+	await _run("import_model", {path = _save_with(cape, Vector3(hips.x, shoulder.y + height * 0.02 - cape.size.y / 2.0, hips.z - height * 0.15))})
+	await _run("add_skeleton", {template = "humanoid"})
+	before = rig.get_bone_count()
+	await _run("place_part", {part = "cape"})
+	roots = 0
+	for bone in range(before, rig.get_bone_count()):
+		roots += int(rig.get_bone_name(rig.get_bone_parent(bone)) == "UpperChest")
+	_check(roots == 3 and rig.find_bone("LeftCape2_1") >= 0, "a cape gets chains in the middle and at both sides")
+
+	var options: SkeletonOptions = _main.get_node("%SkeletonOptions")
+	options.choose(SkeletonOptions.Template.HUMANOID)
+	options.get_node("%Skirt").button_pressed = true
+	options.get_node("%Cape").button_pressed = true
+	await _main._on_skeleton_options_confirmed()
+	await _wait()
+	_check(rig.find_bone("Cape_1") >= 0 and _main.bone_panel.get_chain_name() == "Cape", "the guide places the cape itself")
+	_main.bone_panel._on_next_part_pressed()
+	await _wait()
+	_check(_main.get_status().contains("could not find the skirt"), "and asks to draw what it cannot find")
+	_main.bone_panel._on_next_part_pressed()
+
+
+func _wait() -> void:
+	for i in 4:
+		await process_frame
 
 
 # The test character with something added to it, as a file.
