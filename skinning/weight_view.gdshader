@@ -22,6 +22,9 @@ void vertex() {
 	int width = textureSize(weights, 0).x;
 	ivec2 cell = ivec2(VERTEX_ID % width, VERTEX_ID / width);
 	weight = texelFetch(weights, cell, 0).r;
+	// Without these, the marks are whatever the graphics card has in memory.
+	mark = vec2(0.0);
+	rest_position = vec3(0.0);
 	if (textureSize(marks, 0) == textureSize(weights, 0)) {
 		mark = texelFetch(marks, cell, 0).rg;
 		rest_position = texelFetch(rest_positions, cell, 0).rgb;

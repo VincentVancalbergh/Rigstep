@@ -27,7 +27,9 @@ var posed_points: PackedVector3Array
 var _mesh: MeshPoints
 var _weights: PaintedWeights
 var _rig: Rig
+# Enlarged by _ray_scale.
 var _triangles: TriangleMesh
+var _ray_scale := 1.0
 var _cells := {}
 var _cell_size: float
 
@@ -43,12 +45,12 @@ func _init(weights: PaintedWeights, rig: Rig) -> void:
 ## Returns the first place that a ray hits, or null when it misses.
 func pick(from: Vector3, direction: Vector3) -> Spot:
 	_update()
-	var hit := _triangles.intersect_ray(from, direction)
+	var hit := _triangles.intersect_ray(from * _ray_scale, direction)
 	if hit.is_empty():
 		return null
 	var first: int = hit.face_index * 3
 	var corners := _mesh.triangles.slice(first, first + 3)
-	var parts := Geometry3D.get_triangle_barycentric_coords(hit.position, posed_points[corners[0]], posed_points[corners[1]], posed_points[corners[2]])
+	var parts := Geometry3D.get_triangle_barycentric_coords(hit.position / _ray_scale, posed_points[corners[0]], posed_points[corners[1]], posed_points[corners[2]])
 	var spot := Spot.new()
 	for i in 3:
 		spot.position += _mesh.points[corners[i]] * parts[i]
@@ -72,8 +74,8 @@ func mirror(spot: Spot, tolerance: float) -> Spot:
 func is_in_sight(point: int, from: Vector3, tolerance: float) -> bool:
 	_update()
 	var to := posed_points[point]
-	var hit := _triangles.intersect_ray(from, from.direction_to(to))
-	return hit.is_empty() or from.distance_to(hit.position) > from.distance_to(to) - tolerance
+	var hit := _triangles.intersect_ray(from * _ray_scale, from.direction_to(to))
+	return hit.is_empty() or from.distance_to(hit.position / _ray_scale) > from.distance_to(to) - tolerance
 
 
 ## Follows the edges of the mesh from a spot, and returns the distance to every
@@ -182,7 +184,8 @@ func _update() -> void:
 	for i in faces.size():
 		faces[i] = posed_points[_mesh.triangles[i]]
 	_triangles = TriangleMesh.new()
-	_triangles.create_from_faces(faces)
+	_ray_scale = MeshPoints.get_ray_scale(faces)
+	_triangles.create_from_faces(Transform3D(Basis.from_scale(Vector3.ONE * _ray_scale), Vector3.ZERO) * faces)
 
 
 func _get_posed_points() -> PackedVector3Array:
