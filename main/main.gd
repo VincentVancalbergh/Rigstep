@@ -45,6 +45,9 @@ func _ready() -> void:
 	if BRIDGE_ARGUMENT in OS.get_cmdline_user_args():
 		get_tree().change_scene_to_file.call_deferred("res://commands/mcp_bridge.tscn")
 		return
+	if VrView.ARGUMENT in OS.get_cmdline_user_args():
+		get_tree().change_scene_to_file.call_deferred("res://vr/vr_view.tscn")
+		return
 	_update_view()
 	if EXAMPLE_ARGUMENT in OS.get_cmdline_user_args():
 		show_example()
@@ -173,6 +176,13 @@ func _on_open_example_pressed() -> void:
 		%Status.text = "Could not open a second window for the example."
 
 
+func _on_open_vr_pressed() -> void:
+	if VrView.open(model_path, model.angle):
+		%Status.text = "The model opens in a second window for the headset. You can go on here in the meantime."
+	else:
+		%Status.text = "Could not open a second window for VR."
+
+
 func export_model(path: String) -> Error:
 	if path.get_extension().to_lower() not in ["glb", "gltf"]:
 		path += ".glb"
@@ -204,6 +214,7 @@ func _update_view() -> void:
 	model.visible = not ready_to_use
 	rig.meshes.visible = ready_to_use
 	%AddSkeleton.disabled = not model.is_loaded() or skinner.is_busy()
+	%OpenVr.disabled = not model.is_loaded()
 	%Skin.disabled = not rig.is_created() or skinner.is_busy()
 	%Paint.disabled = not ready_to_use
 	%TestPose.disabled = not ready_to_use

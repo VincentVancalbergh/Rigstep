@@ -280,6 +280,15 @@ size_flags_horizontal = 3
 text = "Import a glTF or GLB model to start."
 text_overrun_behavior = 3
 
+[node name="OpenVr" type="Button" parent="UI/Layout/StatusBar/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Look at the model in a VR headset, at its real size. This opens a second window."
+focus_mode = 0
+disabled = true
+flat = true
+text = "Open in VR"
+
 [node name="AiAccess" type="Button" parent="UI/Layout/StatusBar/Row"]
 unique_name_in_owner = true
 layout_mode = 2
@@ -341,6 +350,7 @@ server = NodePath("../../CommandServer")
 [connection signal="toggled" from="UI/Layout/Toolbar/Buttons/Paint" to="." method="_on_paint_toggled"]
 [connection signal="toggled" from="UI/Layout/Toolbar/Buttons/TestPose" to="." method="_on_test_pose_toggled"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/Export" to="UI/ExportDialog" method="popup_centered_ratio"]
+[connection signal="pressed" from="UI/Layout/StatusBar/Row/OpenVr" to="." method="_on_open_vr_pressed"]
 [connection signal="pressed" from="UI/Layout/StatusBar/Row/AiAccess" to="UI/AiAccessDialog" method="popup_centered"]
 [connection signal="command_finished" from="CommandServer" to="." method="_on_command_finished"]
 [connection signal="running_changed" from="CommandServer" to="." method="_on_ai_access_changed"]

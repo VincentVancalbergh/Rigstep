@@ -10,6 +10,8 @@ const MAX_HITS := 64
 
 ## The skeleton that came with the file, or null when it had none.
 var source_rig: SourceRig
+## How far the model was turned after it was loaded, around Y in radians.
+var angle := 0.0
 
 var _meshes: Array[MeshInstance3D] = []
 var _points: MeshPoints
@@ -45,6 +47,7 @@ func clear() -> void:
 		mesh_instance.free()
 	_meshes.clear()
 	_points = null
+	angle = 0.0
 	source_rig = null
 	for shape in body.get_children():
 		shape.free()
@@ -68,12 +71,13 @@ func get_points() -> MeshPoints:
 
 
 ## Turns the model around its origin, by an angle around Y in radians.
-func turn(angle: float) -> void:
+func turn(extra_angle: float) -> void:
 	_points = null
+	angle += extra_angle
 	for shape in body.get_children():
 		shape.free()
 	for mesh_instance in _meshes:
-		mesh_instance.transform = Transform3D(Basis(Vector3.UP, angle), Vector3.ZERO) * mesh_instance.transform
+		mesh_instance.transform = Transform3D(Basis(Vector3.UP, extra_angle), Vector3.ZERO) * mesh_instance.transform
 		_add_shape(mesh_instance)
 
 

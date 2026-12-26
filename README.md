@@ -146,6 +146,15 @@ An AI app such as Claude, Codex or ChatGPT can help with the model that is open 
 - ChatGPT in a browser cannot reach Rigstep. The ChatGPT desktop app can, and shares its settings with Codex.
 - Pictures of the model go to the company behind the AI app.
 
+## VR
+
+**Open in VR** in the status bar shows the model in a VR headset, in a second window. For now it is only for looking: it shows the model as it was imported, without its skeleton and weights. Moving joints, test poses and painting in VR are planned.
+
+- The model stands on the floor in front of the user, at the size it has in the file. Models smaller than 30 cm or taller than 4 m start at the height of a person.
+- Hold the grip button of one controller to move and turn the model, or both to make it larger or smaller. A or X puts it back. B or Y hides or shows the help text.
+- Rigstep uses [OpenXR](https://www.khronos.org/openxr/), which both Meta Quest Link and SteamVR support. The headset has to be connected before the button is pressed. Rigstep itself never looks for a headset, only the second window does.
+- Not tested with a headset yet.
+
 ## Suggest
 
 **Suggest**, in the Add Skeleton window, lets an AI model look at the character and fill in that window. The model runs on the computer of the user, so no picture leaves it. Suggest is an extra too: everything can be chosen by hand.
@@ -186,7 +195,8 @@ This README is the specification. A first slice is built:
 - a test pose, by dragging joints or turning them with rings,
 - export to glTF and GLB,
 - access for AI apps, tested with Claude Code,
-- suggestions for the skeleton and loose parts, with a model in Ollama.
+- suggestions for the skeleton and loose parts, with a model in Ollama,
+- looking at the model in a VR headset, not tested with a headset yet.
 
 Everything else is planned.
 
@@ -201,6 +211,7 @@ Open the folder in Godot 4.7.2 and press F5. To run the tests:
 ```
 godot --headless --path . -s tests/test_rigging.gd
 godot --headless --path . -s tests/test_commands.gd
+godot --headless --path . -s tests/test_vr.gd
 ```
 
 ### Releases
