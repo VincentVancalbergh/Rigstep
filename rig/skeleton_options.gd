@@ -71,7 +71,7 @@ func forget_suggestion() -> void:
 
 func show_waiting() -> void:
 	%Suggest.disabled = true
-	_show_advice("Looking at the model... This takes about 20 seconds, and a minute the first time.")
+	_show_advice("Looking at the model... This takes about half a minute, and longer the first time.")
 
 
 ## Fills in what the suggestion says, or tells why there is none. Without one the
