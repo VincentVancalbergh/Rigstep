@@ -64,7 +64,12 @@ A desktop app for Windows, macOS and Linux, built with [Godot 4](https://godoten
 - **Pose test:** grab any bone and drag it to see the mesh deform. A test animation (walk cycle, wave, crouch) plays on the current rig to show problems in motion. Test poses never change the skeleton itself. Three rings in the joint controls turn the selected joint in any direction, also at the end of a chain, such as a fingertip or an eye. Mirroring applies to the rings, not to dragging a joint. Test poses have their own undo history, which is cleared when Test Pose is turned off.
 - **Reposition:** with the reposition you can move a bone without directly moving the mesh, like in Fitting and Editing, but automatic weigths follow the bone. A bone move is detected relative to its previous position. That way, if the skeleton has been posed and the bone then moved, the change applies to the unposed skeleton.
 - **Weight painting:** select a bone, then paint its influence with a brush (add, subtract, smooth) or select an area with a lasso and set its weight with a slider. A heat-map colours the mesh by the selected bone's influence. Painting mirrors to the other side by default. A single paint-stroke must always follow the vertice-connections, this to prevent accidentally painting a distant part of the mesh. The paint tool informs the user of the layout of the mesh area by pre-colouring the "hover area". The hover area is found by taking the vertex the app thinks the mouse is over, then expanding from that following the vertice-connections. The pre-colouring uses a colour not used in the weight painting and fades away for every vertex connection it hops. To account for dense vs low poly meshes, the amount of connections the hover area covers should be configurable in the UI.
-- **Undo** for every step, including weight strokes.
+  - **Paint** in the toolbar turns painting on, also in a test pose, where the model bends along during the stroke. Only the bone being painted shows then. Another bone can be picked in the bone list.
+  - The brush size is a part of the height of the model. One stroke never changes a weight by more than the strength, however often it passes the same place.
+  - The lasso selects the side of the model that faces the camera. Select Through also selects what lies behind it.
+  - Only the weight of the painted bone is fixed. The other bones share what is left, so they still follow the automatic weights. Weight that is taken from the only bone of a place goes to the nearest bone attached to it.
+  - Compute Weights removes the paint and starts over from automatic weights. This can be undone.
+- **Undo** for every step, including weight strokes. Changes to the weights made in a test pose can still be undone after Test Pose is turned off.
 
 ### 5. Export
 
@@ -102,6 +107,7 @@ Rigstep uses the conventions of game editors.
 | Move a joint | Drag it with the left mouse button | Same |
 | Move a joint without its child joints | Shift while dragging | Same |
 | Roll a bone, or turn a joint in Test Pose | Drag a ring in the corner with the left mouse button | Same |
+| Paint weights, or draw a lasso | Left mouse button, with Paint on | Same |
 | Toggle mirroring | M | Same |
 | Brush size | [ and ] | ^ and $ (the same two keys, right of P) |
 | Undo, redo | Ctrl+Z, Ctrl+Y | Same |
@@ -127,6 +133,7 @@ This README is the specification. A first slice is built:
 - the camera controls for mouse and keyboard,
 - a humanoid skeleton with Godot's bone names, with joint dragging, mirroring and undo,
 - automatic weights, computed again when a joint moves, with a view of the weights and a reach for every bone,
+- weight painting with a brush (add, subtract, smooth) or a lasso, on top of the automatic weights or those of the file,
 - joint controls in the corner, to move a joint exactly and to roll its bone,
 - a test pose, by dragging joints or turning them with rings,
 - export to glTF and GLB.

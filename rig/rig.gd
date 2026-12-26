@@ -146,7 +146,7 @@ func move_joint(bone: int, to: Vector3, mirror: bool, alone := false) -> void:
 		to.x = positions[bone].x
 	_shift(positions, bone, to - positions[bone], alone)
 	if mirror and twin >= 0:
-		var twin_to := Vector3(2.0 * _center_x - to.x, to.y, to.z)
+		var twin_to := mirror_position(to)
 		_shift(positions, twin, twin_to - positions[twin], alone)
 	set_joint_positions(positions)
 
@@ -237,14 +237,29 @@ func get_bone_end(bone: int) -> Vector3:
 	return start if parent < 0 else start + (start - joint_positions[parent]) * 0.7
 
 
-## Shows only the joint of [param bone] and all joints below it, or every joint
-## when it is -1. Hidden joints cannot be grabbed.
-func show_branch(bone: int) -> void:
+## The same place on the other side of the body.
+func mirror_position(at: Vector3) -> Vector3:
+	return Vector3(2.0 * _center_x - at.x, at.y, at.z)
+
+
+func is_posed() -> bool:
+	for bone in get_bone_count():
+		if not get_bone_pose(bone).is_equal_approx(get_bone_rest(bone)):
+			return true
+	return false
+
+
+## Shows only the joint of [param bone] and the joints below it, up to
+## [param depth] levels, or every joint when it is -1. Hidden joints cannot be
+## grabbed.
+func show_branch(bone: int, depth := 1000) -> void:
 	for joint: Joint in joints.get_children():
 		var ancestor := joint.bone
+		var level := 0
 		while ancestor >= 0 and ancestor != bone:
 			ancestor = get_bone_parent(ancestor)
-		joint.visible = ancestor == bone
+			level += 1
+		joint.visible = ancestor == bone and (bone < 0 or level <= depth)
 		joint.collision.disabled = not joint.visible
 	update_joints()
 

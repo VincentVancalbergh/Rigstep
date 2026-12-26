@@ -12,6 +12,7 @@ const MAX_HITS := 64
 var source_rig: SourceRig
 
 var _meshes: Array[MeshInstance3D] = []
+var _points: MeshPoints
 
 @onready var body: StaticBody3D = $Body
 
@@ -43,6 +44,7 @@ func clear() -> void:
 	for mesh_instance in _meshes:
 		mesh_instance.free()
 	_meshes.clear()
+	_points = null
 	source_rig = null
 	for shape in body.get_children():
 		shape.free()
@@ -54,6 +56,15 @@ func is_loaded() -> bool:
 
 func get_meshes() -> Array[MeshInstance3D]:
 	return _meshes
+
+
+## The points of all meshes, which stay the same whatever the skeleton does.
+func get_points() -> MeshPoints:
+	if _points == null:
+		_points = MeshPoints.new()
+		for mesh_instance in _meshes:
+			_points.add_mesh(mesh_instance.mesh, mesh_instance.transform)
+	return _points
 
 
 func get_bounds() -> AABB:

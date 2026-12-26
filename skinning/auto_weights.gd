@@ -7,8 +7,8 @@ extends RefCounted
 ## pull at the clothes next to it. What lies behind the joint of a bone counts as
 ## further away, so an upper arm does not pull at the ribs.
 ##
-## Collect everything from the scene with [method add_bone] and
-## [method add_mesh] first. [method solve] and [method weigh] do not touch the
+## Collect everything from the scene in [member mesh] and with
+## [method add_bone] first. [method solve] and [method weigh] do not touch the
 ## scene, so they can run on a worker thread.
 
 ## Godot and glTF store four bones per vertex.
@@ -35,6 +35,8 @@ const JOINT_FROM := 1.5
 const JOINT_TO := 3.0
 const POINTS_PER_TASK := 1000
 
+## The model.
+var mesh := MeshPoints.new()
 ## How far every added bone reaches, where 1 is normal. After a change, only
 ## [method weigh] has to run again.
 var reaches: PackedFloat32Array
@@ -56,13 +58,6 @@ var _distances: Array[PackedFloat32Array] = []
 var _weights: Array[Dictionary] = []
 var _smoothed: Array[Dictionary] = []
 
-var _surface_points: Array[PackedInt32Array] = []
-var _surface_indices: Array[PackedInt32Array] = []
-# Vertices at the same position share one point, so seams stay closed.
-var _points: PackedVector3Array
-var _point_ids := {}
-var _neighbours: Array[PackedInt32Array] = []
-
 
 ## [param parent] is the nearest parent bone that was added, or -1.
 func add_bone(bone: int, start: Vector3, end: Vector3, parent: int) -> void:
@@ -79,21 +74,9 @@ func set_reaches(rig_reaches: PackedFloat32Array) -> void:
 		reaches[i] = rig_reaches[_bones[i]]
 
 
-func add_mesh(mesh: Mesh, transform: Transform3D) -> void:
-	for surface in mesh.get_surface_count():
-		var arrays := mesh.surface_get_arrays(surface)
-		_surface_points.append(_add_points(transform * (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array)))
-		var indices := PackedInt32Array()
-		if mesh.surface_get_primitive_type(surface) == Mesh.PRIMITIVE_TRIANGLES:
-			if arrays[Mesh.ARRAY_INDEX] != null:
-				indices = arrays[Mesh.ARRAY_INDEX]
-			else:
-				indices = PackedInt32Array(range(_surface_points[-1].size()))
-		_surface_indices.append(indices)
-
-
 func solve() -> void:
-	_connect_points()
+	mesh.connect_points()
+	_graph.build(mesh.points, mesh.triangles, mesh.neighbours)
 	_measure_bones()
 	weigh()
 
@@ -101,51 +84,14 @@ func solve() -> void:
 ## Turns the distances into weights.
 func weigh() -> void:
 	_weights = []
-	_weights.resize(_points.size())
+	_weights.resize(mesh.points.size())
 	_run_in_parts(_weigh_points)
 	for i in SMOOTH_PASSES:
 		_smoothed = []
-		_smoothed.resize(_points.size())
+		_smoothed.resize(mesh.points.size())
 		_run_in_parts(_smooth_points)
 		_weights = _smoothed
 	_write_surfaces()
-
-
-func _add_points(vertices: PackedVector3Array) -> PackedInt32Array:
-	var ids := PackedInt32Array()
-	for vertex in vertices:
-		var id: int = _point_ids.get_or_add(vertex, _points.size())
-		if id == _points.size():
-			_points.append(vertex)
-		ids.append(id)
-	return ids
-
-
-func _connect_points() -> void:
-	_neighbours.resize(_points.size())
-	var triangles := PackedInt32Array()
-	for surface in _surface_indices.size():
-		var points := _surface_points[surface]
-		var indices := _surface_indices[surface]
-		for i in range(0, indices.size() - 2, 3):
-			var a := points[indices[i]]
-			var b := points[indices[i + 1]]
-			var c := points[indices[i + 2]]
-			if a == b or b == c or c == a:
-				continue
-			triangles.append(a)
-			triangles.append(b)
-			triangles.append(c)
-			_connect_pair(a, b)
-			_connect_pair(b, c)
-			_connect_pair(c, a)
-	_graph.build(_points, triangles, _neighbours)
-
-
-func _connect_pair(a: int, b: int) -> void:
-	if not _neighbours[a].has(b):
-		_neighbours[a].append(b)
-		_neighbours[b].append(a)
 
 
 func _measure_bones() -> void:
@@ -194,7 +140,7 @@ func _measure_bone(i: int) -> void:
 
 func _get_straight_distances(start: Vector3, end: Vector3) -> PackedFloat32Array:
 	# A copy, because threads slow each other down when they share an array.
-	var points := _points.duplicate()
+	var points := mesh.points.duplicate()
 	var distances := PackedFloat32Array()
 	distances.resize(points.size())
 	var along := end - start
@@ -227,7 +173,7 @@ func _weigh_points(first: int, end: int) -> void:
 					weights[i][_bones[bone]] = weight
 	for i in count:
 		if weights[i].is_empty():
-			weights[i] = _get_straight_weights(_points[first + i])
+			weights[i] = _get_straight_weights(mesh.points[first + i])
 		_weights[first + i] = _strongest(weights[i])
 
 
@@ -253,7 +199,7 @@ func _get_straight_distance(point: Vector3, start: Vector3, end: Vector3) -> flo
 
 func _smooth_points(first: int, end: int) -> void:
 	for point in range(first, end):
-		var neighbours := _neighbours[point]
+		var neighbours := mesh.neighbours[point]
 		var mixed := _weights[point].duplicate()
 		if not neighbours.is_empty():
 			var share := 1.0 / neighbours.size()
@@ -268,8 +214,8 @@ func _smooth_points(first: int, end: int) -> void:
 func _run_in_parts(action: Callable) -> void:
 	var run := func(part: int) -> void:
 		var first := part * POINTS_PER_TASK
-		action.call(first, mini(first + POINTS_PER_TASK, _points.size()))
-	TravelGraph.run_parallel(run, ceili(float(_points.size()) / POINTS_PER_TASK))
+		action.call(first, mini(first + POINTS_PER_TASK, mesh.points.size()))
+	TravelGraph.run_parallel(run, ceili(float(mesh.points.size()) / POINTS_PER_TASK))
 
 
 # Keeps the strongest bones and makes their weights add up to one.
@@ -291,7 +237,7 @@ func _strongest(weights: Dictionary) -> Dictionary:
 func _write_surfaces() -> void:
 	surface_bones.clear()
 	surface_weights.clear()
-	for points in _surface_points:
+	for points in mesh.surface_points:
 		var bones := PackedInt32Array()
 		var values := PackedFloat32Array()
 		bones.resize(points.size() * INFLUENCES)

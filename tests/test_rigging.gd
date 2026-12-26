@@ -28,6 +28,7 @@ func _initialize() -> void:
 	_check(model.find_middle(Vector3(3, 0.5, 5), Vector3.FORWARD) == null, "a ray next to the model misses")
 
 	_check_travel_weights()
+	_check_paint_surface(rig)
 	rig.create(model.get_bounds())
 	var arm := rig.find_bone("LeftUpperArm")
 	var elbow := rig.find_bone("LeftLowerArm")
@@ -57,6 +58,10 @@ func _initialize() -> void:
 	_check_skinned_roll(main)
 	await _check_reach(main)
 	await _check_test_pose(main)
+	await _check_painting(main)
+	_check_lasso(main)
+	_check_painting_in_pose(main)
+	await _check_computing_over_paint(main)
 	_check_export(rig)
 	await _check_existing_skeleton(main, folder)
 	_check_example(main)
@@ -121,6 +126,240 @@ func _check_travel_weights() -> void:
 	_check(_get_extreme_weight(solver, 2, ARM, 10.0) > 0.5, "a part that no bone can reach still gets weights")
 
 
+# Two bars next to each other, with a small gap between them.
+func _check_paint_surface(rig: Rig) -> void:
+	var solver := AutoWeights.new()
+	_add_box(solver, Vector3(0, 5, 0), Vector3(1, 10, 1))
+	_add_box(solver, Vector3(1.2, 5, 0), Vector3(1, 10, 1))
+	var surface := PaintSurface.new(PaintedWeights.new(solver.mesh, rig), rig)
+	var left := surface.pick(Vector3(0.4, 5, 5), Vector3.FORWARD)
+	var right := surface.pick(Vector3(0.8, 5, 5), Vector3.FORWARD)
+	var above := surface.pick(Vector3(0.4, 6, 5), Vector3.FORWARD)
+	_check(left != null and left.position.is_equal_approx(Vector3(0.4, 5, 0.5)), "the mouse finds the front of the model")
+	_check(surface.pick(Vector3(5, 5, 5), Vector3.FORWARD) == null, "the mouse can miss the model")
+	_check(surface.is_connected_to(left, above), "a stroke continues along the surface")
+	_check(not surface.is_connected_to(left, right), "a stroke does not jump to a part next to it")
+	var is_kept := true
+	for point: int in surface.spread(left, 1.0):
+		is_kept = is_kept and solver.mesh.points[point].x <= 0.5
+	_check(is_kept, "a brush stays on the connected part")
+	var hops := surface.get_hops(left.points[0], 2)
+	_check(hops[left.points[0]] == 0 and hops.values().max() == 2, "the hover area ends after its number of connections")
+
+
+func _check_painting(main: Node) -> void:
+	var rig: Rig = main.get_node("Rig")
+	var painter: Painter = main.get_node("Painter")
+	var weights: PaintedWeights = main.skinner.weights
+	var elbow := rig.find_bone("LeftLowerArm")
+	var upper := rig.find_bone("LeftUpperArm")
+	main._focus()
+	main._select(rig.get_joint(elbow))
+	main.get_node("%Paint").button_pressed = true
+	_check(rig.get_joint(elbow).visible and not rig.get_joint(rig.find_bone("Head")).visible, "only the bone to paint shows")
+
+	var spot := (rig.joint_positions[upper] + rig.joint_positions[elbow]) / 2.0
+	var original := _get_sums(rig)
+	_stroke(main, [spot, spot.lerp(rig.joint_positions[elbow], 0.3)])
+	var painted := _get_sums(rig)
+	_check(painted[elbow] > original[elbow] + 1.0, "a stroke gives the bone more weight")
+	_check(painted[upper] < original[upper] - 1.0, "the other bones make room")
+	var other_side := rig.get_twin(elbow)
+	_check(painted[other_side] > original[other_side] + 1.0, "a stroke is mirrored")
+	_check_weights(rig)
+	main._get_history().undo()
+	_check(_is_same(_get_sums(rig), original) and not weights.is_painted(), "a stroke can be undone")
+	main._get_history().redo()
+	_check(_is_same(_get_sums(rig), painted), "a stroke can be redone")
+
+	# The automatic weights below the paint change, but the paint does not.
+	var fixed := {}
+	for id: int in weights.get_painted():
+		fixed[id] = weights.get_painted()[id].duplicate()
+	main._set_joints(_moved(rig, elbow, Vector3(0.03, 0, 0)))
+	await main.skinner.finished
+	var is_kept := true
+	for id: int in fixed:
+		for bone: int in fixed[id]:
+			is_kept = is_kept and absf(weights.get_weight(id, bone) - fixed[id][bone]) < 0.001
+	_check(is_kept and not fixed.is_empty(), "painted weights stay when a joint moves")
+	_check(not _is_same(_get_sums(rig), painted), "the weights around the paint follow the joint")
+	_check_weights(rig)
+	main._set_joints(_moved(rig, elbow, Vector3(-0.03, 0, 0)))
+	await main.skinner.finished
+
+	_use_tool(main, PaintPanel.Tool.SUBTRACT)
+	var before := _get_sums(rig)
+	_stroke(main, [rig.joint_positions[elbow].lerp(rig.joint_positions[rig.find_bone("LeftHand")], 0.5)])
+	_check(_get_sums(rig)[elbow] < before[elbow] - 0.5, "weight can be taken away, also from the only bone")
+	_check_weights(rig)
+	_use_tool(main, PaintPanel.Tool.SMOOTH)
+	var rough := _get_sums(rig)
+	_stroke(main, [rig.joint_positions[elbow].lerp(rig.joint_positions[rig.find_bone("LeftHand")], 0.5)])
+	_check(not _is_same(_get_sums(rig), rough), "weights can be smoothed")
+	_check_weights(rig)
+
+	# Automatic weights leave the eyes alone, but painting can move them.
+	var eye := rig.find_bone("LeftEye")
+	main._select(rig.get_joint(eye))
+	_use_tool(main, PaintPanel.Tool.ADD)
+	_stroke(main, [rig.joint_positions[rig.find_bone("Head")] + Vector3.UP * 0.05])
+	_check(_get_sums(rig)[eye] > 0.1, "a bone without automatic weights can be painted")
+	_check_export(rig)
+
+
+func _check_lasso(main: Node) -> void:
+	var rig: Rig = main.get_node("Rig")
+	var painter: Painter = main.get_node("Painter")
+	var weights: PaintedWeights = main.skinner.weights
+	var leg := rig.find_bone("LeftLowerLeg")
+	main._select(rig.get_joint(leg))
+	_use_tool(main, PaintPanel.Tool.LASSO)
+	for through: bool in [false, true]:
+		main.get_node("%PaintPanel").get_node("%SelectThrough").button_pressed = through
+		_draw_lasso(main, rig.joint_positions[leg], Vector3(0.08, 0.08, 0))
+		var has_back := false
+		for point: int in painter._selected:
+			has_back = has_back or weights.mesh.points[point].z < rig.joint_positions[leg].z - 0.03
+		_check(not painter._selected.is_empty() and has_back == through, "a lasso %s the back" % ("also selects" if through else "leaves out"))
+	_check(not painter._selected_twins.is_empty(), "a lasso is mirrored")
+	var before := _get_sums(rig)
+	painter._on_weight_drag_started()
+	var is_set := true
+	for weight: float in [1.0, 0.0, 0.7]:
+		painter._set_selected_weight(weight)
+	for point: int in painter._selected:
+		is_set = is_set and absf(weights.get_weight(point, leg) - 0.7) < 0.001
+	for point: int in painter._selected_twins:
+		is_set = is_set and absf(weights.get_weight(point, rig.get_twin(leg)) - 0.7) < 0.001
+	painter._on_weight_drag_ended()
+	_check(is_set, "the slider sets the weight of the selection on both sides")
+	_check_weights(rig)
+	main._get_history().undo()
+	_check(_is_same(_get_sums(rig), before), "the slider makes one step to undo")
+
+	_draw_lasso(main, rig.joint_positions[leg] * Vector3(0, 1, 1), Vector3(0.3, 0.08, 0))
+	painter._on_weight_drag_started()
+	painter._set_selected_weight(1.0)
+	painter._on_weight_drag_ended()
+	var is_split := true
+	for point: int in painter._selected:
+		var on_left := weights.mesh.points[point].x > 0.0
+		is_split = is_split and weights.get_weight(point, leg if on_left else rig.get_twin(leg)) > 0.99
+	_check(is_split, "a lasso over both sides gives each side its own bone")
+	main._get_history().undo()
+
+
+func _draw_lasso(main: Node, center: Vector3, size: Vector3) -> void:
+	var painter: Painter = main.get_node("Painter")
+	var corners: Array[Vector2] = []
+	for corner: Vector3 in [Vector3(-1, -1, 0), Vector3(1, -1, 0), Vector3(1, 1, 0), Vector3(-1, 1, 0)]:
+		corners.append(painter.camera.unproject_position(center + corner * size))
+	painter._start_lasso(corners[0])
+	for corner in corners.slice(1):
+		painter._extend_lasso(corner)
+	painter._finish()
+
+
+func _check_painting_in_pose(main: Node) -> void:
+	var rig: Rig = main.get_node("Rig")
+	var weights: PaintedWeights = main.skinner.weights
+	var elbow := rig.find_bone("LeftLowerArm")
+	main._select(rig.get_joint(elbow))
+	_use_tool(main, PaintPanel.Tool.ADD)
+	var before := _get_sums(rig)
+	main.get_node("%TestPose").button_pressed = true
+	main._start_drag()
+	rig.turn_joint(rig.find_bone("LeftUpperArm"), Vector3.BACK, -0.8, true)
+	main._finish_drag()
+	main.painter._surface.outdated = true
+	var upper: Vector3 = rig.get_bone_global_pose(rig.find_bone("LeftUpperArm")).origin
+	_stroke(main, [(upper + rig.get_bone_global_pose(elbow).origin) / 2.0])
+	var painted := _get_sums(rig)
+	_check(painted[elbow] > before[elbow], "a bent model can be painted")
+	main.get_node("%TestPose").button_pressed = false
+	_check(_is_same(_get_sums(rig), painted), "the paint stays after the test pose")
+	main._get_history().undo()
+	_check(_is_same(_get_sums(rig), before), "it can still be undone then")
+	main._get_history().redo()
+
+	# A step that was undone during the pose does not come back later.
+	main.get_node("%TestPose").button_pressed = true
+	_stroke(main, [rig.joint_positions[elbow]])
+	main._get_history().undo()
+	main.get_node("%TestPose").button_pressed = false
+	main._get_history().undo()
+	_check(_is_same(_get_sums(rig), before), "undone paint does not come back after the test pose")
+	main._get_history().redo()
+
+
+func _check_computing_over_paint(main: Node) -> void:
+	var rig: Rig = main.get_node("Rig")
+	var weights: PaintedWeights = main.skinner.weights
+	var painted := _get_sums(rig)
+	main._on_skin_pressed()
+	await main.skinner.finished
+	_check(not weights.is_painted() and not _is_same(_get_sums(rig), painted), "computing weights removes the paint")
+	main._get_history().undo()
+	await main.skinner.finished
+	_check(_is_same(_get_sums(rig), painted), "the paint can be brought back")
+	main.get_node("%Paint").button_pressed = false
+	_check(main.painter.bone == -1 and rig.get_joint(rig.find_bone("Head")).visible, "all joints show after painting")
+
+
+func _check_painting_over_file(main: Node) -> void:
+	var rig: Rig = main.get_node("Rig")
+	var weights: PaintedWeights = main.skinner.weights
+	var original := _get_sums(rig)
+	var elbow := rig.find_bone("LeftLowerArm")
+	main._focus()
+	main._select(rig.get_joint(elbow))
+	main.get_node("%Paint").button_pressed = true
+	_stroke(main, [(rig.joint_positions[elbow] + rig.joint_positions[rig.find_bone("LeftUpperArm")]) / 2.0])
+	var painted := _get_sums(rig)
+	_check(not _is_same(painted, original), "weights of the file can be painted over")
+	main._on_skin_pressed()
+	await main.skinner.finished
+	_check(not rig.keeps_weights, "computing weights replaces those of the file")
+	main._get_history().undo()
+	_check(rig.keeps_weights and _is_same(_get_sums(rig), painted), "the weights of the file and the paint can be brought back")
+	main._get_history().undo()
+	_check(_is_same(_get_sums(rig), original), "after that, the stroke can be undone")
+
+
+func _use_tool(main: Node, tool: PaintPanel.Tool) -> void:
+	main.get_node("%PaintPanel").get_node("Rows/Tools").get_child(tool).button_pressed = true
+
+
+# Paints over places inside the model, as seen from the camera.
+func _stroke(main: Node, places: Array[Vector3]) -> void:
+	var painter: Painter = main.get_node("Painter")
+	painter._start_stroke(painter.camera.unproject_position(places[0]))
+	_check(painter.is_busy(), "the stroke starts on the model")
+	for place in places.slice(1):
+		painter._continue_stroke(painter.camera.unproject_position(place))
+	painter._finish()
+
+
+# The sum of the weights of every bone, on the skinned model itself.
+func _get_sums(rig: Rig) -> PackedFloat32Array:
+	var sums := PackedFloat32Array()
+	sums.resize(rig.get_bone_count())
+	for mesh_instance: MeshInstance3D in rig.meshes.get_children():
+		for surface in mesh_instance.mesh.get_surface_count():
+			var arrays := mesh_instance.mesh.surface_get_arrays(surface)
+			for i in arrays[Mesh.ARRAY_BONES].size():
+				sums[arrays[Mesh.ARRAY_BONES][i]] += arrays[Mesh.ARRAY_WEIGHTS][i]
+	return sums
+
+
+func _is_same(a: PackedFloat32Array, b: PackedFloat32Array) -> bool:
+	for i in a.size():
+		if absf(a[i] - b[i]) > 0.05:
+			return false
+	return true
+
+
 func _add_box(solver: AutoWeights, center: Vector3, size: Vector3) -> void:
 	var box := BoxMesh.new()
 	box.size = size
@@ -129,15 +368,15 @@ func _add_box(solver: AutoWeights, center: Vector3, size: Vector3) -> void:
 	box.subdivide_depth = 7
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, box.get_mesh_arrays())
-	solver.add_mesh(mesh, Transform3D(Basis.IDENTITY, center))
+	solver.mesh.add_mesh(mesh, Transform3D(Basis.IDENTITY, center))
 
 
 # The smallest weight of a bone, or the largest, in the part below a height.
 func _get_extreme_weight(solver: AutoWeights, surface: int, bone: int, below: float, largest := false) -> float:
 	var result := 0.0 if largest else 1.0
-	var points: PackedInt32Array = solver._surface_points[surface]
+	var points: PackedInt32Array = solver.mesh.surface_points[surface]
 	for vertex in points.size():
-		if solver._points[points[vertex]].y > below:
+		if solver.mesh.points[points[vertex]].y > below:
 			continue
 		var weight := 0.0
 		for slot in range(vertex * 4, vertex * 4 + 4):
@@ -382,6 +621,7 @@ func _check_existing_skeleton(main: Node, folder: String) -> void:
 	var in_place := rig.get_bone_global_rest(bone) * skin.get_bind_pose(bone)
 	_check(in_place.is_equal_approx(model.get_meshes()[0].transform), "moving a joint does not bend the model")
 	_check_export(rig)
+	await _check_painting_over_file(main)
 
 	main.import_model(folder + "character.glb")
 	_check(model.source_rig == null and not dialog.visible, "a file without a skeleton does not ask")

@@ -1,4 +1,4 @@
-[gd_scene load_steps=16 format=3]
+[gd_scene load_steps=18 format=3]
 
 [ext_resource type="Script" path="res://main/main.gd" id="1"]
 [ext_resource type="PackedScene" path="res://camera/fly_camera.tscn" id="2"]
@@ -9,6 +9,9 @@
 [ext_resource type="Script" path="res://skinning/weight_view.gd" id="7"]
 [ext_resource type="PackedScene" path="res://controls/joint_controls.tscn" id="9"]
 [ext_resource type="Material" path="res://skinning/weight_view.material.tres" id="8"]
+
+[ext_resource type="PackedScene" path="res://painting/painter.tscn" id="10"]
+[ext_resource type="PackedScene" path="res://painting/paint_panel.tscn" id="11"]
 
 [sub_resource type="ProceduralSkyMaterial" id="sky_material"]
 sky_top_color = Color(0.2, 0.22, 0.26, 1)
@@ -59,6 +62,15 @@ script = ExtResource("5")
 script = ExtResource("7")
 material = ExtResource("8")
 
+[node name="Painter" parent="." node_paths=PackedStringArray("camera", "model", "rig", "skinner", "weight_view", "panel", "mirror") instance=ExtResource("10")]
+camera = NodePath("../FlyCamera")
+model = NodePath("../Model")
+rig = NodePath("../Rig")
+skinner = NodePath("../Skinner")
+weight_view = NodePath("../WeightView")
+panel = NodePath("../UI/Layout/Middle/Side/PaintPanel")
+mirror = NodePath("../UI/Layout/Toolbar/Buttons/Mirror")
+
 [node name="UI" type="CanvasLayer" parent="."]
 
 [node name="Layout" type="VBoxContainer" parent="UI"]
@@ -99,7 +111,7 @@ text = "Add Skeleton"
 [node name="Mirror" type="CheckBox" parent="UI/Layout/Toolbar/Buttons"]
 unique_name_in_owner = true
 layout_mode = 2
-tooltip_text = "Move and turn the joint on the other side of the body too."
+tooltip_text = "Move, turn and paint the other side of the body too."
 focus_mode = 0
 button_pressed = true
 text = "Mirror"
@@ -136,6 +148,13 @@ tooltip_text = "Color the model by how much it follows the selected bone, from b
 focus_mode = 0
 button_pressed = true
 text = "Show Weights"
+
+[node name="Paint" type="CheckBox" parent="UI/Layout/Toolbar/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Paint on the model how much it follows the selected bone. This also works in a test pose."
+focus_mode = 0
+text = "Paint"
 
 [node name="TestPose" type="CheckBox" parent="UI/Layout/Toolbar/Buttons"]
 unique_name_in_owner = true
@@ -181,6 +200,11 @@ size_flags_vertical = 3
 focus_mode = 0
 theme_override_constants/item_margin = 10
 hide_root = true
+
+[node name="PaintPanel" parent="UI/Layout/Middle/Side" instance=ExtResource("11")]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
 
 [node name="ReachPanel" type="PanelContainer" parent="UI/Layout/Middle/Side"]
 layout_mode = 2
@@ -250,6 +274,7 @@ cancel_button_text = "Start Without"
 [connection signal="moved" from="UI/Layout/Middle/JointControls" to="." method="_on_controls_moved"]
 [connection signal="position_entered" from="UI/Layout/Middle/JointControls" to="." method="_on_controls_position_entered"]
 [connection signal="turned" from="UI/Layout/Middle/JointControls" to="." method="_on_controls_turned"]
+[connection signal="painted" from="Painter" to="." method="_on_painter_painted"]
 [connection signal="finished" from="Skinner" to="." method="_on_skinner_finished"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/Import" to="UI/ImportDialog" method="popup_centered_ratio"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/OpenExample" to="." method="_on_open_example_pressed"]
@@ -257,6 +282,7 @@ cancel_button_text = "Start Without"
 [connection signal="toggled" from="UI/Layout/Toolbar/Buttons/OnlySelected" to="." method="_on_only_selected_toggled"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/Skin" to="." method="_on_skin_pressed"]
 [connection signal="toggled" from="UI/Layout/Toolbar/Buttons/ShowWeights" to="." method="_on_show_weights_toggled"]
+[connection signal="toggled" from="UI/Layout/Toolbar/Buttons/Paint" to="." method="_on_paint_toggled"]
 [connection signal="toggled" from="UI/Layout/Toolbar/Buttons/TestPose" to="." method="_on_test_pose_toggled"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/Export" to="UI/ExportDialog" method="popup_centered_ratio"]
 [connection signal="item_selected" from="UI/Layout/Middle/Side/Bones" to="." method="_on_bones_item_selected"]

@@ -17,12 +17,15 @@ var _reaches_before_drag: PackedFloat32Array
 var _undo := UndoRedo.new()
 # Test poses never change the skeleton, so they have their own history.
 var _pose_undo := UndoRedo.new()
+# Changes to the weights during a test pose. They stay when it is turned off.
+var _lasting_steps: Array[Dictionary] = []
 
 @onready var camera: FlyCamera = $FlyCamera
 @onready var model: Model = $Model
 @onready var rig: Rig = $Rig
 @onready var skinner: Skinner = $Skinner
 @onready var weight_view: WeightView = $WeightView
+@onready var painter: Painter = $Painter
 @onready var controls: JointControls = %JointControls
 
 
@@ -60,7 +63,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _is_dragging() -> bool:
-	return _dragging or controls.is_dragging()
+	return _dragging or controls.is_dragging() or painter.is_busy()
 
 
 func _get_history() -> UndoRedo:
@@ -125,6 +128,8 @@ func _remove_skeleton() -> void:
 	_selected = null
 	_dragging = false
 	%TestPose.button_pressed = false
+	%Paint.button_pressed = false
+	painter.forget()
 	rig.clear()
 	skinner.forget()
 	%Bones.clear()
@@ -138,6 +143,7 @@ func _update_view() -> void:
 	rig.meshes.visible = ready_to_use
 	%AddSkeleton.disabled = not model.is_loaded() or skinner.is_busy()
 	%Skin.disabled = not rig.is_created() or skinner.is_busy()
+	%Paint.disabled = not ready_to_use
 	%TestPose.disabled = not ready_to_use
 	%Export.disabled = not ready_to_use
 	_update_weights()
@@ -230,6 +236,10 @@ func _on_only_selected_toggled(_enabled: bool) -> void:
 
 
 func _update_shown_joints() -> void:
+	if %Paint.button_pressed and _selected:
+		# Only the bone to paint, so the others do not hide the model.
+		rig.show_branch(_selected.bone, 1)
+		return
 	rig.show_branch(_selected.bone if _selected and %OnlySelected.button_pressed else -1)
 
 
@@ -345,6 +355,7 @@ func _record_pose() -> void:
 	var pose := rig.get_pose()
 	if pose == _pose_before_drag:
 		return
+	_forget_undone_steps()
 	_pose_undo.create_action("Pose Joint")
 	_pose_undo.add_do_method(rig.set_pose.bind(pose))
 	_pose_undo.add_undo_method(rig.set_pose.bind(_pose_before_drag))
@@ -361,7 +372,32 @@ func _show_unskinned() -> void:
 
 
 func _on_skin_pressed() -> void:
+	var paint := skinner.weights.get_painted() if rig.is_skinned() else {}
+	if paint.is_empty() and not rig.keeps_weights:
+		_compute_weights()
+		return
+	# This replaces weights that were made by hand, so it can be undone.
+	_undo.create_action("Compute Weights")
+	_undo.add_do_method(_replace_weights)
+	_undo.add_undo_method(_restore_weights.bind(paint, rig.keeps_weights))
+	%TestPose.button_pressed = false
+	_undo.commit_action()
+
+
+func _replace_weights() -> void:
+	skinner.weights.clear()
 	_compute_weights()
+
+
+func _restore_weights(paint: Dictionary, from_file: bool) -> void:
+	skinner.weights.restore(paint)
+	if from_file:
+		rig.keeps_weights = true
+		skinner.forget_automatic()
+		skinner.skin_from_source(model, rig)
+		_update_view()
+	else:
+		_compute_weights()
 
 
 func _compute_weights() -> void:
@@ -374,7 +410,11 @@ func _compute_weights() -> void:
 # Shows what the selected bone moves, and how far it reaches.
 func _update_weights() -> void:
 	var bone := _selected.bone if _selected else -1
-	weight_view.show_bone(rig, bone if %ShowWeights.button_pressed else -1)
+	var is_painting: bool = %Paint.button_pressed and rig.is_skinned()
+	%PaintPanel.visible = %Paint.button_pressed
+	%ShowWeights.disabled = %Paint.button_pressed
+	weight_view.show_bone(rig, skinner.weights, bone if %ShowWeights.button_pressed or is_painting else -1)
+	painter.bone = bone if is_painting and rig.meshes.visible else -1
 	%Reach.editable = bone >= 0 and not rig.keeps_weights and not rig.unweighted_bones.has(bone)
 	var reach := rig.bone_reaches[bone] if bone >= 0 else 1.0
 	%Reach.set_value_no_signal(reach * 100.0)
@@ -398,10 +438,42 @@ func _on_reach_value_changed(value: float) -> void:
 func _on_reach_drag_ended(_changed: bool) -> void:
 	if rig.bone_reaches == _reaches_before_drag:
 		return
-	_get_history().create_action("Change Reach")
-	_get_history().add_do_method(_set_reaches.bind(rig.bone_reaches.duplicate()))
-	_get_history().add_undo_method(_set_reaches.bind(_reaches_before_drag))
-	_get_history().commit_action(false)
+	_record_weights("Change Reach", _set_reaches.bind(rig.bone_reaches.duplicate()), _set_reaches.bind(_reaches_before_drag))
+
+
+func _on_paint_toggled(enabled: bool) -> void:
+	_update_shown_joints()
+	_update_weights()
+	if enabled:
+		%Status.text = "Paint on the model with the left mouse button. Pick another bone in the list on the right."
+		if not _selected:
+			%Status.text = "Pick the bone to paint in the list on the right."
+
+
+func _on_painter_painted(action: String, before: Dictionary, after: Dictionary) -> void:
+	_record_weights(action, painter.show_painted.bind(after), painter.show_painted.bind(before))
+
+
+# Weights can also change in a test pose, but have to stay when that is over.
+func _record_weights(action: String, do: Callable, undo: Callable) -> void:
+	if %TestPose.button_pressed:
+		_forget_undone_steps()
+		_add_step(_pose_undo, action, do, undo)
+		_lasting_steps.append({version = _pose_undo.get_version(), action = action, do = do, undo = undo})
+	else:
+		_add_step(_undo, action, do, undo)
+
+
+func _add_step(history: UndoRedo, action: String, do: Callable, undo: Callable) -> void:
+	history.create_action(action)
+	history.add_do_method(do)
+	history.add_undo_method(undo)
+	history.commit_action(false)
+
+
+func _forget_undone_steps() -> void:
+	while _lasting_steps and _lasting_steps[-1].version > _pose_undo.get_version():
+		_lasting_steps.pop_back()
 
 
 func _set_reaches(reaches: PackedFloat32Array) -> void:
@@ -425,6 +497,10 @@ func _on_skinner_finished() -> void:
 
 
 func _on_test_pose_toggled(enabled: bool) -> void:
+	_forget_undone_steps()
+	for step in _lasting_steps:
+		_add_step(_undo, step.action, step.do, step.undo)
+	_lasting_steps.clear()
 	_pose_undo.clear_history()
 	rig.reset_pose()
 	if enabled:
