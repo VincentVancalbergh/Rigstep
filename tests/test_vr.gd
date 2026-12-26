@@ -60,6 +60,12 @@ func _initialize() -> void:
 	_check(is_equal_approx(view.model.scale.x, 2.0) and (view.model.transform * held).is_equal_approx(left.position), "letting one hand go does not make it jump")
 	left.button_released.emit("grip_click")
 
+	view.show_room(true)
+	_check(view.environment.background_mode == Environment.BG_COLOR and view.environment.background_color == VrView.KEY_COLOR, "without blending, the room is a color that can be replaced")
+	_check(not view.get_node("Grid").visible and not root.transparent_bg, "the grid does not cover the room")
+	view.show_room(false)
+	_check(view.environment.background_mode == Environment.BG_SKY and view.get_node("Grid").visible, "the room can be hidden again")
+
 	view.show_model("res://no_such_file.glb", 0.0)
 	_check((view.get_node("%Message") as Label).text.contains("Could not open"), "a missing file is reported")
 	view.free()

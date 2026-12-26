@@ -18,6 +18,7 @@ sky_material = SubResource("sky_material")
 background_mode = 2
 sky = SubResource("sky")
 ambient_light_source = 3
+reflected_light_source = 2
 tonemap_mode = 2
 
 [sub_resource type="ShaderMaterial" id="grid_material"]
@@ -90,6 +91,7 @@ text = "Hold one grip button to move and turn the model.
 Hold both to make it larger or smaller.
 
 A or X: put the model back
+Press a stick: show your room or the grid
 B or Y: hide this text"
 font_size = 40
 outline_size = 8

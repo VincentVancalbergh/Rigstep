@@ -15,11 +15,19 @@ const PLACE := Vector3(0, 0, -1.5)
 const MIN_HEIGHT := 0.3
 const MAX_HEIGHT := 4.0
 const PERSON_HEIGHT := 1.75
+## Behind the model when the room is shown but the headset cannot blend. The
+## software of the headset can replace this color with its cameras.
+const KEY_COLOR := Color(0, 1, 0)
+const SETTINGS := "user://vr.cfg"
+## Large enough to see what happens in the headset, without covering the work.
+const WINDOW_SIZE := Vector2i(480, 300)
 
 var _start: Transform3D
+var _shows_room := false
 
 @onready var model: Model = %Model
 @onready var grip: ModelGrip = $ModelGrip
+@onready var environment: Environment = $WorldEnvironment.environment
 
 
 ## Opens a copy of the app in VR. Returns false when that fails.
@@ -58,6 +66,49 @@ func put_back() -> void:
 	model.transform = _start
 
 
+## Shows the room of the user around the model, instead of a floor and a sky.
+func show_room(is_shown: bool) -> void:
+	_shows_room = is_shown
+	var headset := XRServer.find_interface("OpenXR") as OpenXRInterface
+	var can_blend := _can_blend(headset)
+	if can_blend:
+		headset.environment_blend_mode = XRInterface.XR_ENV_BLEND_MODE_ALPHA_BLEND if is_shown else XRInterface.XR_ENV_BLEND_MODE_OPAQUE
+	get_viewport().transparent_bg = is_shown and can_blend
+	# The sky still lights the model when it is not drawn.
+	environment.background_mode = Environment.BG_COLOR if is_shown else Environment.BG_SKY
+	environment.background_color = Color.TRANSPARENT if can_blend else KEY_COLOR
+	$Grid.visible = not is_shown
+
+
+func is_showing_room() -> bool:
+	return _shows_room
+
+
+func _can_blend(headset: OpenXRInterface) -> bool:
+	return headset != null and headset.is_initialized() and XRInterface.XR_ENV_BLEND_MODE_ALPHA_BLEND in headset.get_supported_environment_blend_modes()
+
+
+# Without a choice of the user, the room is only shown when that needs no
+# settings outside Rigstep.
+func _restore_room(headset: OpenXRInterface) -> void:
+	var settings := ConfigFile.new()
+	settings.load(SETTINGS)
+	show_room(settings.get_value("view", "room", _can_blend(headset)))
+
+
+func _save_room() -> void:
+	var settings := ConfigFile.new()
+	settings.set_value("view", "room", _shows_room)
+	settings.save(SETTINGS)
+
+
+func _move_window_to_corner() -> void:
+	var window := get_window()
+	var screen := DisplayServer.screen_get_usable_rect(window.current_screen)
+	window.size = WINDOW_SIZE
+	window.position = screen.end - WINDOW_SIZE - Vector2i(20, 20)
+
+
 func _start_headset() -> void:
 	var headset := XRServer.find_interface("OpenXR") as OpenXRInterface
 	if headset == null or not headset.is_initialized():
@@ -67,6 +118,8 @@ func _start_headset() -> void:
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	get_viewport().msaa_3d = Viewport.MSAA_4X
 	get_viewport().use_xr = true
+	_restore_room(headset)
+	_move_window_to_corner()
 	headset.instance_exiting.connect(get_tree().quit)
 
 
@@ -81,3 +134,6 @@ func _on_hand_button_pressed(button: String) -> void:
 		put_back()
 	elif button == "by_button":
 		%Help.visible = not %Help.visible
+	elif button == "primary_click":
+		show_room(not _shows_room)
+		_save_room()

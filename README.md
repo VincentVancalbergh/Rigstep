@@ -152,6 +152,11 @@ An AI app such as Claude, Codex or ChatGPT can help with the model that is open 
 
 - The model stands on the floor in front of the user, at the size it has in the file. Models smaller than 30 cm or taller than 4 m start at the height of a person.
 - Hold the grip button of one controller to move and turn the model, or both to make it larger or smaller. A or X puts it back. B or Y hides or shows the help text.
+- Pressing a thumbstick shows the room of the user around the model, so the monitor and the desk stay in sight. Rigstep remembers the choice.
+  - When the headset software can blend the picture with its cameras, this needs nothing else.
+  - Otherwise the background becomes pure green (`#00FF00`), for software that can replace a color with the cameras. SteamVR 2.19 does this for a Quest that is connected with Steam Link, for now only with the beta version of the Steam Link app. Choose Translucent Pass-Through as the Room View Style, and give Rigstep the Key Mode "Key Content" with green as the Key Color. Parts of the model that are pure green become transparent too.
+  - Meta Quest Link only offers its cameras to developer accounts and needs an extra plugin for Godot, so there the background stays green.
+- The second window moves to the corner of the screen once the headset is found, so the normal window stays usable.
 - Rigstep uses [OpenXR](https://www.khronos.org/openxr/), which both Meta Quest Link and SteamVR support. The headset has to be connected before the button is pressed. Rigstep itself never looks for a headset, only the second window does.
 - Not tested with a headset yet.
 
@@ -196,7 +201,7 @@ This README is the specification. A first slice is built:
 - export to glTF and GLB,
 - access for AI apps, tested with Claude Code,
 - suggestions for the skeleton and loose parts, with a model in Ollama,
-- looking at the model in a VR headset, not tested with a headset yet.
+- looking at the model in a VR headset, in the room of the user where the headset allows it, not tested with a headset yet.
 
 Everything else is planned.
 
