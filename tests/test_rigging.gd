@@ -65,10 +65,128 @@ func _initialize() -> void:
 	_check_export(rig)
 	await _check_existing_skeleton(main, folder)
 	_check_example(main)
+	await _check_quadrupeds(main)
 	await process_frame
 	main.free()
 	print("FAILED: %d" % _failures if _failures else "All tests passed.")
 	quit(1 if _failures else 0)
+
+
+func _check_quadrupeds(main: Node) -> void:
+	var rig: Rig = main.get_node("Rig")
+	var options: SkeletonOptions = main.get_node("%SkeletonOptions")
+	var profile := QuadrupedFit.resize_chain(options.quadruped, "Tail", 0)
+	_check(profile.find_bone("Tail") < 0 and profile.bone_size == options.quadruped.bone_size - 4, "a tail can be left out")
+	profile = QuadrupedFit.resize_chain(options.quadruped, "Neck", 4)
+	_check(profile.get_bone_parent(profile.find_bone("Head")) == "Neck4", "the head sits on the last bone of a longer neck")
+	_check(options.quadruped.find_bone("Neck3") < 0, "the template itself does not change")
+	options.choose(SkeletonOptions.Template.QUADRUPED)
+	# The neck of a horse stands up, and its tail hangs down.
+	for animal: Array in [["dog", 0.0], ["dog", 90.0], ["dog", -90.0], ["horse", 180.0]]:
+		var is_horse: bool = animal[0] == "horse"
+		options.get_node("%NeckBones").value = 3 if is_horse else 2
+		_import_animal(main, is_horse, animal[1])
+		options.confirmed.emit()
+		var what := "%s, turned %d degrees" % animal
+		_check(rig.get_bone_count() == (38 if is_horse else 37), "%s: it has every bone" % what)
+		_check_animal_joints(rig, what, is_horse)
+		_check_rests(rig, what)
+	await _check_animal_weights(main)
+	_check_export(rig)
+
+	options.get_node("%Reversed").button_pressed = true
+	var head := rig.joint_positions[rig.find_bone("Head")]
+	options.confirmed.emit()
+	_check(rig.joint_positions[rig.find_bone("Head")].y < head.y - 0.1, "the head can be put at the other end")
+	options.choose(SkeletonOptions.Template.HUMANOID)
+	options.confirmed.emit()
+	_check(rig.find_bone("LeftUpperArm") >= 0, "a humanoid can replace it")
+
+
+# An animal made of boxes that faces +Z before it is turned. Its back is at 1.
+func _import_animal(main: Node, is_horse: bool, degrees: float) -> void:
+	var scene := Node3D.new()
+	var parts: Array = [
+		[Vector3(0, 0.8, 0), Vector3(0.36, 0.4, 1.3), 0.0],
+		[Vector3(0, 0.75, -0.85), Vector3(0.08, 0.08, 0.5), -0.6],
+	]
+	if is_horse:
+		parts[1] = [Vector3(0, 0.6, -0.72), Vector3(0.08, 0.7, 0.08), 0.0]
+		parts.append([Vector3(0, 1.25, 0.72), Vector3(0.16, 0.8, 0.25), 0.4])
+		parts.append([Vector3(0, 1.45, 1.05), Vector3(0.16, 0.2, 0.55), 0.6])
+	else:
+		parts.append([Vector3(0, 1.0, 0.75), Vector3(0.18, 0.2, 0.5), -0.4])
+		parts.append([Vector3(0, 1.1, 1.1), Vector3(0.18, 0.2, 0.45), 0.0])
+	for x: float in [-0.12, 0.12]:
+		for z: float in [-0.5, 0.5]:
+			parts.append([Vector3(x, 0.32, z), Vector3(0.1, 0.64, 0.12), 0.0])
+	for part: Array in parts:
+		var box := BoxMesh.new()
+		box.size = part[1]
+		box.subdivide_width = 3
+		box.subdivide_height = 7
+		box.subdivide_depth = 7
+		var mesh_instance := MeshInstance3D.new()
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, box.get_mesh_arrays())
+		mesh_instance.mesh = mesh
+		var place := Transform3D(Basis(Vector3.RIGHT, part[2]), part[0])
+		mesh_instance.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(degrees))) * place
+		scene.add_child(mesh_instance)
+		mesh_instance.owner = scene
+	var path := OS.get_temp_dir().path_join("rigstep_test_animal_%d.glb" % OS.get_process_id())
+	var document := GLTFDocument.new()
+	var state := GLTFState.new()
+	document.append_from_scene(scene, state)
+	document.write_to_filesystem(state, path)
+	scene.free()
+	main.import_model(path)
+	DirAccess.remove_absolute(path)
+
+
+func _check_animal_joints(rig: Rig, what: String, is_horse: bool) -> void:
+	var at := func(bone: String) -> Vector3:
+		_check(rig.find_bone(bone) >= 0, "%s: %s exists" % [what, bone]) if rig.find_bone(bone) < 0 else null
+		return rig.joint_positions[rig.find_bone(bone)]
+	var nose: Vector3 = at.call("Nose")
+	_check(nose.z > 1.1 and nose.y > 1.0, "%s: the nose is at the front" % what)
+	_check(at.call("Head").z < nose.z - 0.1 and at.call("Head").y > 0.9, "%s: the head joint is behind it" % what)
+	_check(at.call("Tail4").z < at.call("Hips").z - 0.1 and at.call("Tail4").y < at.call("Hips").y, "%s: the tail hangs behind the hips" % what)
+	_check(at.call("Hips").y > 0.7 and at.call("Hips").y < 1.0 and at.call("Hips").z < 0.0, "%s: the hips are in the body" % what)
+	var are_in_legs := true
+	for leg: Array in [["FrontLeft", 0.12, 0.5], ["FrontRight", -0.12, 0.5], ["BackLeft", 0.12, -0.5], ["BackRight", -0.12, -0.5]]:
+		for bone: String in ["Foot", "Toes"]:
+			var joint: Vector3 = at.call(leg[0] + bone)
+			are_in_legs = are_in_legs and absf(joint.x - leg[1]) < 0.05 and absf(joint.z - leg[2]) < 0.06 and joint.y > 0.0
+	_check(are_in_legs, "%s: the lower joints are inside the legs" % what)
+
+
+# Y runs along every bone, and one turn around X bends both sides alike.
+func _check_rests(rig: Rig, what: String) -> void:
+	var is_right := true
+	for bone in rig.get_bone_count():
+		var rest := rig.get_bone_global_rest(bone)
+		is_right = is_right and rest.origin.is_equal_approx(rig.joint_positions[bone])
+		var children := rig.get_bone_children(bone)
+		if bone > 0 and children.size() == 1:
+			is_right = is_right and rest.basis.y.dot((rig.joint_positions[children[0]] - rest.origin).normalized()) > 0.999
+			is_right = is_right and rest.basis.x.x > 0.5
+	var head := rig.find_bone("Head")
+	is_right = is_right and rig.get_bone_global_rest(head).basis.y.dot((rig.joint_positions[rig.find_bone("Nose")] - rig.joint_positions[head]).normalized()) > 0.999
+	_check(is_right, "%s: every bone points along itself" % what)
+
+
+func _check_animal_weights(main: Node) -> void:
+	var rig: Rig = main.get_node("Rig")
+	main._compute_weights()
+	await main.skinner.finished
+	_check_weights(rig)
+	var sums := _get_sums(rig)
+	var is_complete := true
+	for bone: String in ["Hips", "Chest", "Neck", "Head", "Tail", "FrontLeftLowerLeg", "BackRightFoot", "BackLeftToes"]:
+		is_complete = is_complete and sums[rig.find_bone(bone)] > 1.0
+	_check(is_complete, "every part of the animal follows its bone")
+	_check(is_zero_approx(sums[rig.find_bone("Nose")]), "the nose moves nothing by itself")
 
 
 func _check_example(main: Node) -> void:
@@ -137,6 +255,7 @@ func _check_paint_surface(rig: Rig) -> void:
 	var above := surface.pick(Vector3(0.4, 6, 5), Vector3.FORWARD)
 	_check(left != null and left.position.is_equal_approx(Vector3(0.4, 5, 0.5)), "the mouse finds the front of the model")
 	_check(surface.pick(Vector3(5, 5, 5), Vector3.FORWARD) == null, "the mouse can miss the model")
+	_check_small_triangles(rig)
 	_check(surface.is_connected_to(left, above), "a stroke continues along the surface")
 	_check(not surface.is_connected_to(left, right), "a stroke does not jump to a part next to it")
 	var is_kept := true
@@ -145,6 +264,15 @@ func _check_paint_surface(rig: Rig) -> void:
 	_check(is_kept, "a brush stays on the connected part")
 	var hops := surface.get_hops(left.points[0], 2)
 	_check(hops[left.points[0]] == 0 and hops.values().max() == 2, "the hover area ends after its number of connections")
+
+
+# Godot's own rays go straight through triangles this small.
+func _check_small_triangles(rig: Rig) -> void:
+	var solver := AutoWeights.new()
+	_add_box(solver, Vector3.ZERO, Vector3(0.01, 0.02, 0.01))
+	var surface := PaintSurface.new(PaintedWeights.new(solver.mesh, rig), rig)
+	var spot := surface.pick(Vector3(0.0013, 0.0017, 1), Vector3.FORWARD)
+	_check(spot != null and spot.position.distance_to(Vector3(0.0013, 0.0017, 0.005)) < 0.0001, "a small model can be painted")
 
 
 func _check_painting(main: Node) -> void:

@@ -1,4 +1,4 @@
-[gd_scene load_steps=18 format=3]
+[gd_scene load_steps=19 format=3]
 
 [ext_resource type="Script" path="res://main/main.gd" id="1"]
 [ext_resource type="PackedScene" path="res://camera/fly_camera.tscn" id="2"]
@@ -12,6 +12,7 @@
 
 [ext_resource type="PackedScene" path="res://painting/painter.tscn" id="10"]
 [ext_resource type="PackedScene" path="res://painting/paint_panel.tscn" id="11"]
+[ext_resource type="PackedScene" path="res://rig/skeleton_options.tscn" id="12"]
 
 [sub_resource type="ProceduralSkyMaterial" id="sky_material"]
 sky_top_color = Color(0.2, 0.22, 0.26, 1)
@@ -104,9 +105,9 @@ layout_mode = 2
 [node name="AddSkeleton" type="Button" parent="UI/Layout/Toolbar/Buttons"]
 unique_name_in_owner = true
 layout_mode = 2
-tooltip_text = "Add a humanoid skeleton that fits the height of the model."
+tooltip_text = "Add a skeleton for a person or a four-legged animal, fitted to the model."
 focus_mode = 0
-text = "Add Skeleton"
+text = "Add Skeleton..."
 
 [node name="Mirror" type="CheckBox" parent="UI/Layout/Toolbar/Buttons"]
 unique_name_in_owner = true
@@ -268,6 +269,10 @@ title = "Use the Existing Skeleton?"
 ok_button_text = "Use Its Skeleton"
 cancel_button_text = "Start Without"
 
+[node name="SkeletonOptions" parent="UI" instance=ExtResource("12")]
+unique_name_in_owner = true
+visible = false
+
 [connection signal="joint_grabbed" from="Rig" to="." method="_on_joint_grabbed"]
 [connection signal="drag_ended" from="UI/Layout/Middle/JointControls" to="." method="_on_controls_drag_ended"]
 [connection signal="drag_started" from="UI/Layout/Middle/JointControls" to="." method="_start_drag"]
@@ -278,7 +283,8 @@ cancel_button_text = "Start Without"
 [connection signal="finished" from="Skinner" to="." method="_on_skinner_finished"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/Import" to="UI/ImportDialog" method="popup_centered_ratio"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/OpenExample" to="." method="_on_open_example_pressed"]
-[connection signal="pressed" from="UI/Layout/Toolbar/Buttons/AddSkeleton" to="." method="_on_add_skeleton_pressed"]
+[connection signal="pressed" from="UI/Layout/Toolbar/Buttons/AddSkeleton" to="UI/SkeletonOptions" method="popup_centered"]
+[connection signal="confirmed" from="UI/SkeletonOptions" to="." method="_on_skeleton_options_confirmed"]
 [connection signal="toggled" from="UI/Layout/Toolbar/Buttons/OnlySelected" to="." method="_on_only_selected_toggled"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/Skin" to="." method="_on_skin_pressed"]
 [connection signal="toggled" from="UI/Layout/Toolbar/Buttons/ShowWeights" to="." method="_on_show_weights_toggled"]

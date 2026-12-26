@@ -1,0 +1,66 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://rig/skeleton_options.gd" id="1"]
+[ext_resource type="SkeletonProfile" path="res://rig/humanoid.tres" id="2"]
+[ext_resource type="SkeletonProfile" path="res://rig/quadruped.tres" id="3"]
+
+[node name="SkeletonOptions" type="ConfirmationDialog"]
+title = "Add a Skeleton"
+ok_button_text = "Add"
+script = ExtResource("1")
+humanoid = ExtResource("2")
+quadruped = ExtResource("3")
+
+[node name="Rows" type="VBoxContainer" parent="."]
+custom_minimum_size = Vector2(320, 0)
+
+[node name="Template" type="OptionButton" parent="Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+selected = 0
+item_count = 2
+popup/item_0/text = "Humanoid (two legs)"
+popup/item_0/id = 0
+popup/item_1/text = "Quadruped (four legs)"
+popup/item_1/id = 1
+
+[node name="QuadrupedRows" type="GridContainer" parent="Rows"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+columns = 2
+
+[node name="NeckLabel" type="Label" parent="Rows/QuadrupedRows"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Neck bones"
+
+[node name="NeckBones" type="SpinBox" parent="Rows/QuadrupedRows"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "More bones bend a long neck more smoothly. Two suit a dog, three or four a horse."
+min_value = 1.0
+max_value = 8.0
+value = 2.0
+
+[node name="TailLabel" type="Label" parent="Rows/QuadrupedRows"]
+layout_mode = 2
+text = "Tail bones"
+
+[node name="TailBones" type="SpinBox" parent="Rows/QuadrupedRows"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "0 for an animal without a tail."
+max_value = 12.0
+value = 4.0
+
+[node name="ReversedLabel" type="Label" parent="Rows/QuadrupedRows"]
+layout_mode = 2
+text = "Head is at the other end"
+
+[node name="Reversed" type="CheckBox" parent="Rows/QuadrupedRows"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Turn this on when Rigstep put the head where the tail is."
+
+[connection signal="item_selected" from="Rows/Template" to="." method="_on_template_selected"]

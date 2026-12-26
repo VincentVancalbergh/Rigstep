@@ -187,12 +187,25 @@ func _use_source_skeleton() -> void:
 		%Status.text = "Using the skeleton of the model. Drag its joints, then compute the weights."
 
 
-func _on_add_skeleton_pressed() -> void:
+func _on_skeleton_options_confirmed() -> void:
+	var options: SkeletonOptions = %SkeletonOptions
 	_remove_skeleton()
-	rig.create(model.get_bounds())
+	var note := ""
+	if options.is_quadruped():
+		var turn := QuadrupedFit.new(model.get_points()).find_turn()
+		if options.is_reversed():
+			turn += PI
+		if not is_zero_approx(sin(turn / 2.0)):
+			model.turn(turn)
+			_focus()
+			note = "Rigstep turned the model to face forward. "
+		var profile := options.get_profile()
+		rig.create(model.get_bounds(), profile, QuadrupedFit.new(model.get_points()).get_positions(profile))
+	else:
+		rig.create(model.get_bounds(), options.get_profile())
 	_fill_bone_tree()
 	_update_view()
-	%Status.text = "Drag the joints onto the model. Hold Shift to leave the child joints where they are."
+	%Status.text = note + "Drag the joints onto the model. Hold Shift to leave the child joints where they are."
 
 
 func _fill_bone_tree() -> void:

@@ -44,6 +44,11 @@ A desktop app for Windows, macOS and Linux, built with [Godot 4](https://godoten
   - Unity (Humanoid avatar),
   - Unreal Engine (Mannequin),
   - Mixamo naming, so Mixamo animations can be retargeted.
+- **Quadruped:** engines have no standard skeleton for animals, so Rigstep uses one of its own, with names in the style of Godot's humanoid (such as `FrontLeftUpperLeg`).
+  - Hips, spine, chest, neck, head, jaw, eyes, ears and tail, with four bones per leg and a shoulder blade for each front leg. Paws and hooves use the same bones: only the height of the joints differs. The number of neck and tail bones can be chosen.
+  - `Nose` marks where the head ends, so the head bone points forward instead of up. Automatic weights leave it alone, like the jaw and the eyes.
+  - Rigstep finds the feet, the back, the nose and the tail of the model and puts the joints there as a start.
+  - An animal that faces sideways or backwards is turned to face forward (+Z), also in the export. Rigstep takes the larger end for the head. "Head is at the other end" corrects a wrong guess.
 - **Import a skeleton** from another rigged glTF file.
 - **Fitting:** drag joints onto the model. A dropped joint lands inside the mesh, halfway between the front and back surface under the cursor, so it is always roughly in the right place. Turning off Snap to Middle keeps the depth the joint already has, seen from the camera. That way joints such as the eyes can be moved to the front of the model from a side view. Mirroring is on by default: placing the left elbow also places the right one. Child joints move along with their parent; holding Shift leaves them where they are.
 - **Only Selected** hides every joint except the selected one and all joints below it, to work in crowded places such as the hands and the face. The bone list still shows the whole skeleton, to pick another joint.
@@ -133,6 +138,7 @@ This README is the specification. A first slice is built:
 - the camera controls for mouse and keyboard,
 - a humanoid skeleton with Godot's bone names, with joint dragging, mirroring and undo,
 - automatic weights, computed again when a joint moves, with a view of the weights and a reach for every bone,
+- a quadruped skeleton that is fitted to the model, with a choice of neck and tail bones,
 - weight painting with a brush (add, subtract, smooth) or a lasso, on top of the automatic weights or those of the file,
 - joint controls in the corner, to move a joint exactly and to roll its bone,
 - a test pose, by dragging joints or turning them with rings,

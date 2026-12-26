@@ -67,6 +67,16 @@ func get_points() -> MeshPoints:
 	return _points
 
 
+## Turns the model around its origin, by an angle around Y in radians.
+func turn(angle: float) -> void:
+	_points = null
+	for shape in body.get_children():
+		shape.free()
+	for mesh_instance in _meshes:
+		mesh_instance.transform = Transform3D(Basis(Vector3.UP, angle), Vector3.ZERO) * mesh_instance.transform
+		_add_shape(mesh_instance)
+
+
 func get_bounds() -> AABB:
 	var bounds := AABB()
 	for i in _meshes.size():
@@ -164,8 +174,12 @@ func _copy_mesh(source: MeshInstance3D) -> MeshInstance3D:
 		copy.mesh = source.bake_mesh_from_current_skeleton_pose()
 		copy.transform = skeleton.global_transform
 	add_child(copy)
+	_add_shape(copy)
+	return copy
 
-	var faces := copy.transform * copy.mesh.get_faces()
+
+func _add_shape(mesh_instance: MeshInstance3D) -> void:
+	var faces := mesh_instance.transform * mesh_instance.mesh.get_faces()
 	var shape := ConcavePolygonShape3D.new()
 	shape.set_faces(faces)
 	shape.backface_collision = true
@@ -173,4 +187,3 @@ func _copy_mesh(source: MeshInstance3D) -> MeshInstance3D:
 	collision.shape = shape
 	collision.set_meta("faces", faces)
 	body.add_child(collision)
-	return copy

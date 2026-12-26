@@ -10,7 +10,8 @@ signal joint_grabbed(joint: Joint)
 
 # These follow their parent completely. Automatic weights would make the eyes
 # and the jaw pull at the whole face.
-const UNWEIGHTED_BONES: Array[String] = ["root", "lefteye", "righteye", "jaw"]
+# The nose only marks where the head ends.
+const UNWEIGHTED_BONES: Array[String] = ["root", "lefteye", "righteye", "jaw", "nose"]
 # How names tell the left side from the right one, and whether that is always
 # at the end of the name.
 const SIDES := [["Left", "Right", false], ["left", "right", false], ["_l", "_r", true], ["_L", "_R", true], [".l", ".r", true], [".L", ".R", true]]
@@ -43,9 +44,11 @@ var _marked_bone := -1
 @onready var roll_dot: MeshInstance3D = $RollDot
 
 
-## Builds the skeleton from the profile and scales it to the model.
-func create(bounds: AABB) -> void:
+## Builds the skeleton from a template. Without [param positions] for its joints,
+## it scales the template to the height of the model.
+func create(bounds: AABB, template := profile, positions := PackedVector3Array()) -> void:
 	clear()
+	profile = template
 	_bounds = bounds
 	_center_x = bounds.get_center().x
 	for i in profile.bone_size:
@@ -58,7 +61,11 @@ func create(bounds: AABB) -> void:
 		_template.append(pose)
 		_add_joint(i)
 	_skip_unweighted_names()
-	set_joint_positions(_fit_template(bounds))
+	if positions.is_empty():
+		positions = _fit_template(bounds)
+	else:
+		_center_x = _find_center(positions)
+	set_joint_positions(positions)
 
 
 ## Uses the skeleton that came with the model.
@@ -229,12 +236,18 @@ func get_twin(bone: int) -> int:
 ## Where a bone ends: at its child joints, or a bit further when it has none.
 func get_bone_end(bone: int) -> Vector3:
 	var start := joint_positions[bone]
-	if _is_head(bone):
+	if _is_upright_head(bone):
 		return Vector3(start.x, maxf(start.y, _bounds.end.y), start.z)
 	if not get_bone_children(bone).is_empty():
 		return _get_tail(bone, joint_positions)
 	var parent := get_bone_parent(bone)
-	return start if parent < 0 else start + (start - joint_positions[parent]) * 0.7
+	if parent < 0:
+		return start
+	var before := start - joint_positions[parent]
+	# The toes of an animal point forward, while its feet stand upright.
+	if get_bone_name(bone).ends_with("Toes") and _has_nose():
+		return start + get_bone_global_rest(bone).basis.y.normalized() * before.length() * 0.7
+	return start + before * 0.7
 
 
 ## The same place on the other side of the body.
@@ -341,14 +354,26 @@ func _turn_pose(bone: int, turn: Basis) -> void:
 	set_bone_global_pose(bone, Transform3D(turn * pose.basis, pose.origin))
 
 
-func _is_head(bone: int) -> bool:
-	return get_bone_name(bone).to_lower().ends_with("head")
+# The head of a person points up. That of an animal points at its nose.
+func _is_upright_head(bone: int) -> bool:
+	return get_bone_name(bone).to_lower().ends_with("head") and _find_nose(bone) < 0
+
+
+func _find_nose(head: int) -> int:
+	for child in get_bone_children(head):
+		if get_bone_name(child).to_lower() == "nose":
+			return child
+	return -1
+
+
+func _has_nose() -> bool:
+	return find_bone("Nose") >= 0
 
 
 # The direction a bone runs in, given its [param basis] at rest.
 func _get_axis(bone: int, basis_at_rest: Basis) -> Vector3:
 	var axis := Vector3.ZERO
-	if _is_head(bone):
+	if _is_upright_head(bone):
 		axis = Vector3.UP
 	elif not get_bone_children(bone).is_empty():
 		axis = _get_tail(bone, joint_positions) - joint_positions[bone]
@@ -389,7 +414,7 @@ func _get_rests() -> Array[Transform3D]:
 	for i in get_bone_count():
 		var parent := get_bone_parent(i)
 		var turn := Basis.IDENTITY if parent < 0 else turns[parent]
-		if _is_head(i):
+		if _is_upright_head(i):
 			# The eyes and the jaw do not decide which way the head points.
 			turn = Basis.IDENTITY
 		elif parent >= 0 and not get_bone_children(i).is_empty():
@@ -405,6 +430,9 @@ func _get_rests() -> Array[Transform3D]:
 
 
 func _get_tail(bone: int, positions: PackedVector3Array) -> Vector3:
+	var nose := _find_nose(bone)
+	if nose >= 0:
+		return positions[nose]
 	if _has_profile and profile.get_tail_direction(bone) == SkeletonProfile.TAIL_DIRECTION_SPECIFIC_CHILD:
 		return positions[profile.find_bone(profile.get_bone_tail(bone))]
 	var children := get_bone_children(bone)

@@ -1,0 +1,39 @@
+class_name SkeletonOptions
+extends ConfirmationDialog
+## Asks which skeleton to add.
+
+enum Template { HUMANOID, QUADRUPED }
+
+@export var humanoid: SkeletonProfile
+@export var quadruped: SkeletonProfile
+
+
+func _ready() -> void:
+	_on_template_selected(%Template.selected)
+
+
+func is_quadruped() -> bool:
+	return %Template.selected == Template.QUADRUPED
+
+
+func get_profile() -> SkeletonProfile:
+	if not is_quadruped():
+		return humanoid
+	var profile := QuadrupedFit.resize_chain(quadruped, "Neck", int(%NeckBones.value))
+	return QuadrupedFit.resize_chain(profile, "Tail", int(%TailBones.value))
+
+
+## True when the head is where Rigstep would look for the tail.
+func is_reversed() -> bool:
+	return %Reversed.button_pressed
+
+
+func choose(template: Template) -> void:
+	%Template.select(template)
+	_on_template_selected(template)
+	%Reversed.button_pressed = false
+
+
+func _on_template_selected(template: int) -> void:
+	%QuadrupedRows.visible = template == Template.QUADRUPED
+	reset_size()
