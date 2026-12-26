@@ -135,6 +135,18 @@ const TOOLS: Array[Dictionary] = [
 		annotations = CHANGES,
 	},
 	{
+		name = "add_tail",
+		description = "Finds the tail of a model with a humanoid skeleton and gives it a chain of bones named Tail, without pointing at it. Try this first for a tail. When it cannot find one, use add_chain. A quadruped has tail bones already.",
+		inputSchema = {
+			type = "object",
+			properties = {
+				bone_count = {type = "integer", minimum = 1, maximum = 20, description = "The default depends on the length."},
+			},
+			additionalProperties = false,
+		},
+		annotations = CHANGES,
+	},
+	{
 		name = "rename_bone",
 		description = "Renames a bone of a chain. Other bones keep their names, because engines look for those.",
 		inputSchema = {

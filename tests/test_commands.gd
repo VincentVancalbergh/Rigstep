@@ -30,6 +30,7 @@ func _initialize() -> void:
 	_check_answers()
 	await _check_suggestion()
 	await _check_guide()
+	await _check_tail()
 	DirAccess.remove_absolute(_temp)
 	DirAccess.remove_absolute(CommandServer.settings_path)
 	await process_frame
@@ -316,6 +317,83 @@ func _check_guide() -> void:
 	_check(not panel.is_guiding() and not panel.is_adding_chain() and snap.button_pressed, "after the last one, everything is as before")
 	_main.load_model(ProjectSettings.globalize_path("res://tests/character.glb"))
 	_check(options.get_parts().is_empty(), "a new model starts without parts")
+
+
+func _check_tail() -> void:
+	var rig := _main.rig
+	var curve := Curve3D.new()
+	curve.add_point(Vector3(0, 0.9, -0.05), Vector3.ZERO, Vector3(0, 0, -0.3))
+	curve.add_point(Vector3(0, 0.35, -0.6), Vector3(0, 0.3, 0), Vector3(0, -0.1, -0.1))
+	curve.add_point(Vector3(0, 0.4, -0.9), Vector3(0, -0.1, 0.1))
+	await _run("import_model", {path = _save_with(_create_tube(curve, 0.025))})
+	await _run("add_skeleton", {template = "humanoid"})
+	await _run("add_tail", {})
+	var count := 0
+	var furthest := 0.0
+	for bone in rig.get_bone_count():
+		if rig.get_bone_name(bone).begins_with("Tail_"):
+			count += 1
+			var at := rig.joint_positions[bone]
+			furthest = maxf(furthest, curve.get_closest_point(at).distance_to(at))
+	_check(count >= 4 and count <= 8, "a tail is found and gets bones for its length")
+	_check(count > 0 and furthest < 0.03, "they run through its middle")
+	_check(rig.get_bone_name(rig.get_bone_parent(rig.find_bone("Tail_1"))) == "Hips" and rig.joint_positions[rig.find_bone("Tail_1")].z > rig.joint_positions[rig.find_bone("Tail_%d" % count)].z, "from the hips to the tip")
+	await _run("undo", {})
+	_check(rig.find_bone("Tail_1") < 0, "undo takes the tail away")
+
+	var options: SkeletonOptions = _main.get_node("%SkeletonOptions")
+	options.choose(SkeletonOptions.Template.HUMANOID)
+	options.get_node("%Tail").button_pressed = true
+	await _main._on_skeleton_options_confirmed()
+	_check(rig.find_bone("Tail_1") >= 0 and _main.bone_panel.is_guiding() and _main.get_status().contains("placed the tail"), "the guide places the tail itself")
+	_main.undo()
+	_check(rig.find_bone("Tail_1") < 0 and _main.bone_panel.is_guiding() and _main.get_selected_bone() == rig.find_bone("Hips"), "and the user can draw it after undoing that")
+
+	var cloth := BoxMesh.new()
+	cloth.size = Vector3(0.2, 0.5, 0.02)
+	await _run("import_model", {path = _save_with(cloth, Vector3(0, 0.75, -0.2))})
+	await _run("add_skeleton", {template = "humanoid"})
+	await _expect_error("add_tail", {}, "could not find a tail", "a piece of cloth is not a tail")
+	await _run("add_skeleton", {template = "quadruped"})
+	await _expect_error("add_tail", {}, "already", "an animal has a tail already")
+
+
+# The test character with something added to it, as a file.
+func _save_with(mesh: Mesh, at := Vector3.ZERO) -> String:
+	var source := GLTFState.new()
+	var document := GLTFDocument.new()
+	document.append_from_file(ProjectSettings.globalize_path("res://tests/character.glb"), source)
+	var scene := document.generate_scene(source)
+	var part := MeshInstance3D.new()
+	part.mesh = mesh
+	part.position = at
+	scene.add_child(part)
+	part.owner = scene
+	var state := GLTFState.new()
+	document.append_from_scene(scene, state)
+	document.write_to_filesystem(state, _temp)
+	scene.free()
+	return _temp
+
+
+func _create_tube(curve: Curve3D, radius: float) -> Mesh:
+	const RINGS := 40
+	const SIDES := 8
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for ring in RINGS + 1:
+		var place := curve.sample_baked_with_rotation(curve.get_baked_length() * ring / RINGS)
+		# The tip is closed.
+		var size := radius if ring < RINGS else 0.0
+		for side in SIDES:
+			tool.add_vertex(place * (Vector3.RIGHT.rotated(Vector3.BACK, TAU * side / SIDES) * size))
+	for ring in RINGS:
+		for side in SIDES:
+			var a := ring * SIDES + side
+			var b := ring * SIDES + (side + 1) % SIDES
+			for index: int in [a, a + SIDES, b, b, a + SIDES, b + SIDES]:
+				tool.add_index(index)
+	return tool.commit()
 
 
 # Puts the camera for pictures in place. Without a window there is no picture.

@@ -26,6 +26,8 @@ var _pose_undo := UndoRedo.new()
 # Changes to the weights during a test pose. They stay when it is turned off.
 var _lasting_steps: Array[Dictionary] = []
 var _snapped_before_guide := true
+# How the body of the model was measured, to find other parts of it later.
+var _fit: HumanoidFit
 
 @onready var camera: FlyCamera = $FlyCamera
 @onready var model: Model = $Model
@@ -190,6 +192,7 @@ func _remove_skeleton() -> void:
 	bone_panel.stop_adding()
 	painter.forget()
 	rig.clear()
+	_fit = null
 	skinner.forget()
 	%Bones.clear()
 	_undo.clear_history()
@@ -285,6 +288,45 @@ func _on_part_started(part: LoosePart) -> void:
 	camera.look_from(deg_to_rad(part.view_angle))
 	camera.focus_on(bounds.get_center(), bounds.get_longest_axis_size() * 0.65)
 	%Status.text = part.advice
+	if part.can_be_found:
+		await _place_part(part)
+
+
+# Rigstep places the chain itself when it can find the part.
+func _place_part(part: LoosePart) -> void:
+	if not _fit:
+		%Status.text = "Looking for the %s..." % part.title.to_lower()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		# The user can go on in the meantime.
+		if not bone_panel.is_guiding():
+			return
+	var line := find_tail()
+	if line.is_empty():
+		%Status.text = "Rigstep could not find the %s. %s" % [part.title.to_lower(), part.advice]
+		return
+	bone_panel.set_bone_count(get_tail_bone_count(line))
+	add_chain(line, part.chain_name, bone_panel.get_bone_count(), is_mirrored())
+	%Status.text = "Rigstep placed the %s. Not right? Undo it and draw it yourself. Otherwise, go on with the button on the right." % part.title.to_lower()
+
+
+## The line of the tail of the model, or empty when it has none that is clear
+## enough.
+func find_tail() -> PackedVector3Array:
+	var hips := rig.find_bone("Hips")
+	if hips < 0:
+		return PackedVector3Array()
+	if not _fit:
+		_fit = HumanoidFit.new(model.get_points())
+	return _fit.find_tail(rig.joint_positions[hips])
+
+
+## A long tail needs more bones to bend smoothly.
+func get_tail_bone_count(line: PackedVector3Array) -> int:
+	var length := 0.0
+	for i in range(1, line.size()):
+		length += line[i - 1].distance_to(line[i])
+	return clampi(roundi(length / model.get_bounds().size.y * 10.0), 4, 8)
 
 
 func _on_guide_ended() -> void:
@@ -311,6 +353,7 @@ func add_skeleton() -> String:
 		_focus()
 		note = "Rigstep turned the model to face forward. "
 		fit = options.create_fit(model.get_points())
+	_fit = fit as HumanoidFit
 	var profile := options.get_profile()
 	var positions: PackedVector3Array = fit.get_positions(profile)
 	if positions.is_empty():

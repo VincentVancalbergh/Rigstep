@@ -178,11 +178,16 @@ func _get_branch_points(branch: Branch) -> Dictionary:
 func _find_chest(bounds: AABB) -> TravelGraph.Entry:
 	var center := bounds.get_center()
 	var best: TravelGraph.Entry = null
-	for i in 18:
-		var at := center
-		# Along X as well, because the model can stand sideways.
-		var axis := Vector3.AXIS_Z if i < 9 else Vector3.AXIS_X
-		at[axis] = bounds.position[axis] + bounds.size[axis] * (i % 9 + 1) / 10.0
+	var places := PackedVector3Array()
+	# Along X as well, because the model can stand sideways.
+	for axis: int in [Vector3.AXIS_Z, Vector3.AXIS_X]:
+		# With a long tail, the body is only a small part of the depth.
+		var count := maxi(ceili(bounds.size[axis] / _height * 10.0), 10)
+		for i in range(1, count):
+			var at := center
+			at[axis] = bounds.position[axis] + bounds.size[axis] * i / count
+			places.append(at)
+	for at in places:
 		var from := Vector3(at.x, bounds.position.y + _height * 0.52, at.z)
 		var to := Vector3(at.x, bounds.position.y + _height * 0.72, at.z)
 		var entry := _graph.find_entry(from, to)

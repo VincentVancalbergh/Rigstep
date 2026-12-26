@@ -9,6 +9,11 @@ extends RefCounted
 ## Lengths are in heights of the model, unless they are a part of something.
 const ANKLE_HEIGHT := 0.05
 const HIP_HEIGHT := 0.535
+## A tail is at least this long. Shorter ones look too much like cloth.
+const TAIL_LENGTH := 0.3
+## A tail is at least this many times longer than it is wide, from its middle to
+## its surface. Cloth is wider.
+const TAIL_SLENDERNESS := 12.0
 const FINGERS: Array[String] = ["Thumb", "Index", "Middle", "Ring", "Little"]
 const FINGER_JOINTS: Array[String] = ["Proximal", "Intermediate", "Distal"]
 
@@ -108,6 +113,36 @@ func get_positions(profile: SkeletonProfile) -> PackedVector3Array:
 	for i in profile.bone_size:
 		positions.append(places[String(profile.get_bone_name(i))])
 	return positions
+
+
+## The middle of the tail, from where it leaves the body to its tip. Empty when
+## there is none, or when it cannot be told from a piece of cloth.
+func find_tail(hips: Vector3) -> PackedVector3Array:
+	var best: BodyBranches.Path = null
+	var legs := _find_pair(_is_leg, 1.0)
+	if legs.is_empty():
+		return PackedVector3Array()
+	for limb in _branches.limbs:
+		if legs.has(limb):
+			continue
+		var path := _branches.trace(limb)
+		if _is_tail(path, hips) and (best == null or path.get_length() > best.get_length()):
+			best = path
+	return best.points if best else PackedVector3Array()
+
+
+func _is_tail(path: BodyBranches.Path, hips: Vector3) -> bool:
+	if path.get_length() < _height * TAIL_LENGTH:
+		return false
+	var start := (path.points[0] - hips) / _height
+	if absf(start.x) > 0.08 or start.y < -0.25 or start.y > 0.15:
+		return false
+	var widths := path.widths.duplicate()
+	widths.sort()
+	if path.get_length() < widths[widths.size() / 2] * TAIL_SLENDERNESS:
+		return false
+	# Not the front of a loincloth.
+	return path.sample(path.get_length() * 0.3).z < hips.z
 
 
 # --- Limbs ---

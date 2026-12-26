@@ -56,6 +56,10 @@ func _on_next_part_pressed() -> void:
 		stop_adding()
 
 
+func set_bone_count(count: int) -> void:
+	%BoneCount.value = count
+
+
 func stop_adding() -> void:
 	%AddChain.button_pressed = false
 

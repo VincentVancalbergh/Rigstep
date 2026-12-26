@@ -11,6 +11,8 @@ var in_middle := true
 ## Where the camera looks from, as an angle around Y in degrees.
 var view_angle := 0.0
 var advice := ""
+## True when Rigstep can look for the part in the shape of the model.
+var can_be_found := false
 
 
 static func create_hair() -> LoosePart:
@@ -29,6 +31,7 @@ static func create_tail() -> LoosePart:
 	part.chain_name = "Tail"
 	part.parents = ["Hips"]
 	part.bone_count = 5
+	part.can_be_found = true
 	part.view_angle = 90.0
 	part.advice = "Draw a line from where the tail leaves the body to its tip."
 	return part
