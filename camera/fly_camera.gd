@@ -46,6 +46,11 @@ func focus_on(point: Vector3, size: float) -> void:
 	position = point + basis.z * focus_distance
 
 
+## Turns to look level at the model, where an angle of 0 is from the front.
+func look_from(angle: float) -> void:
+	rotation = Vector3(0, angle, 0)
+
+
 func _mouse_moved(relative: Vector2) -> void:
 	if is_flying():
 		_turn(relative)

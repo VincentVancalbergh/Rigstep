@@ -5,10 +5,16 @@ extends PanelContainer
 signal add_chain_toggled(enabled: bool)
 signal rename_pressed
 signal remove_pressed
+signal part_started(part: LoosePart)
+signal guide_ended
+
+var _parts: Array[LoosePart] = []
+var _part := 0
 
 
 func _ready() -> void:
 	%ChainSettings.visible = false
+	%Guide.visible = false
 	# So that keys work for the camera again.
 	for field: LineEdit in [%ChainName, %BoneCount.get_line_edit()]:
 		field.text_submitted.connect(func(_text: String) -> void: field.release_focus())
@@ -16,6 +22,38 @@ func _ready() -> void:
 
 func is_adding_chain() -> bool:
 	return %AddChain.button_pressed
+
+
+## Goes through loose parts one by one, so the user can draw their chains.
+func start_guide(parts: Array[LoosePart]) -> void:
+	if parts.is_empty():
+		return
+	_parts = parts
+	_part = 0
+	%AddChain.button_pressed = true
+	_start_part()
+
+
+func is_guiding() -> bool:
+	return not _parts.is_empty()
+
+
+func _start_part() -> void:
+	var part := _parts[_part]
+	%ChainName.text = part.chain_name
+	%BoneCount.value = part.bone_count
+	%Guide.visible = true
+	%GuideTitle.text = "%s (%d of %d)" % [part.title, _part + 1, _parts.size()]
+	%NextPart.text = "Done" if _part == _parts.size() - 1 else "Next Part"
+	part_started.emit(part)
+
+
+func _on_next_part_pressed() -> void:
+	_part += 1
+	if _part < _parts.size():
+		_start_part()
+	else:
+		stop_adding()
 
 
 func stop_adding() -> void:
@@ -42,6 +80,10 @@ func show_bone(has_skeleton: bool, is_added: bool) -> void:
 func _on_add_chain_toggled(enabled: bool) -> void:
 	%ChainSettings.visible = enabled
 	add_chain_toggled.emit(enabled)
+	if not enabled and is_guiding():
+		_parts = []
+		%Guide.visible = false
+		guide_ended.emit()
 
 
 func _on_rename_pressed() -> void:

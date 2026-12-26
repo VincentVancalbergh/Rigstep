@@ -1,4 +1,4 @@
-[gd_scene load_steps=25 format=3]
+[gd_scene load_steps=26 format=3]
 
 [ext_resource type="Script" path="res://main/main.gd" id="1"]
 [ext_resource type="PackedScene" path="res://camera/fly_camera.tscn" id="2"]
@@ -19,6 +19,7 @@
 [ext_resource type="PackedScene" path="res://commands/picture.tscn" id="16"]
 [ext_resource type="Script" path="res://commands/command_server.gd" id="17"]
 [ext_resource type="PackedScene" path="res://commands/ai_access.tscn" id="18"]
+[ext_resource type="PackedScene" path="res://suggest/suggester.tscn" id="19"]
 
 [sub_resource type="ProceduralSkyMaterial" id="sky_material"]
 sky_top_color = Color(0.2, 0.22, 0.26, 1)
@@ -93,6 +94,8 @@ main = NodePath("..")
 [node name="CommandServer" type="Node" parent="." node_paths=PackedStringArray("commands")]
 script = ExtResource("17")
 commands = NodePath("../Commands")
+
+[node name="Suggester" parent="." instance=ExtResource("19")]
 
 [node name="UI" type="CanvasLayer" parent="."]
 
@@ -328,6 +331,10 @@ server = NodePath("../../CommandServer")
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/OpenExample" to="." method="_on_open_example_pressed"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/AddSkeleton" to="UI/SkeletonOptions" method="popup_centered"]
 [connection signal="confirmed" from="UI/SkeletonOptions" to="." method="_on_skeleton_options_confirmed"]
+[connection signal="suggest_pressed" from="UI/SkeletonOptions" to="." method="_on_suggest_pressed"]
+[connection signal="visibility_changed" from="UI/SkeletonOptions" to="." method="_on_skeleton_options_visibility_changed"]
+[connection signal="part_started" from="UI/Layout/Middle/Side/BonePanel" to="." method="_on_part_started"]
+[connection signal="guide_ended" from="UI/Layout/Middle/Side/BonePanel" to="." method="_on_guide_ended"]
 [connection signal="toggled" from="UI/Layout/Toolbar/Buttons/OnlySelected" to="." method="_on_only_selected_toggled"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/Skin" to="." method="_on_skin_pressed"]
 [connection signal="toggled" from="UI/Layout/Toolbar/Buttons/ShowWeights" to="." method="_on_show_weights_toggled"]

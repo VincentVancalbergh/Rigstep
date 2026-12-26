@@ -32,7 +32,7 @@ autowrap_mode = 3
 [node name="Privacy" type="Label" parent="Rows"]
 custom_minimum_size = Vector2(600, 0)
 layout_mode = 2
-text = "Pictures of your model go to the company behind that app. The app can also open and export files by their path. It is off again when you start Rigstep the next time."
+text = "Pictures of your model go to the company behind that app. The app can also open and export files by their path. Rigstep remembers whether this is on."
 autowrap_mode = 3
 
 [node name="Separator" type="HSeparator" parent="Rows"]

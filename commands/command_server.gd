@@ -11,7 +11,6 @@ signal command_finished(command: String, result: Commands.Result)
 const HOST := "127.0.0.1"
 const MAX_REQUEST := 1 << 20
 const MAX_SECONDS := 10.0
-const SETTINGS := "user://ai_access.cfg"
 const REASONS := {200: "OK", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 405: "Method Not Allowed", 413: "Content Too Large"}
 
 
@@ -22,8 +21,9 @@ class Request:
 	var end := Time.get_ticks_msec() + int(MAX_SECONDS * 1000.0)
 
 
-## The same for the window and the bridge. Only the tests use another one.
+## The same for the window and the bridge. Only the tests use others.
 static var port := 47613
+static var settings_path := "user://ai_access.cfg"
 
 @export var commands: Commands
 
@@ -55,6 +55,17 @@ func stop() -> void:
 	running_changed.emit(false)
 
 
+## Turns access on when the user had it on the last time.
+func restore() -> void:
+	if _load_settings().get_value("access", "enabled", false):
+		start()
+
+
+## Remembers for the next time whether access is on.
+func remember(is_enabled: bool) -> void:
+	_save_setting("enabled", is_enabled)
+
+
 func is_running() -> bool:
 	return _server.is_listening()
 
@@ -63,15 +74,23 @@ func is_running() -> bool:
 ## because it becomes a part of the settings of the AI app.
 func get_key() -> String:
 	if _key.is_empty():
-		var settings := ConfigFile.new()
-		settings.load(SETTINGS)
-		_key = settings.get_value("access", "key", "")
+		_key = _load_settings().get_value("access", "key", "")
 	if _key.is_empty():
 		_key = Crypto.new().generate_random_bytes(24).hex_encode()
-		var settings := ConfigFile.new()
-		settings.set_value("access", "key", _key)
-		settings.save(SETTINGS)
+		_save_setting("key", _key)
 	return _key
+
+
+func _load_settings() -> ConfigFile:
+	var settings := ConfigFile.new()
+	settings.load(settings_path)
+	return settings
+
+
+func _save_setting(setting: String, value: Variant) -> void:
+	var settings := _load_settings()
+	settings.set_value("access", setting, value)
+	settings.save(settings_path)
 
 
 func _receive(request: Request) -> void:

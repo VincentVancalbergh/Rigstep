@@ -136,13 +136,22 @@ In both profiles, a gamepad can fly the camera too: left stick to move, right st
 An AI app such as Claude, Codex or ChatGPT can help with the model that is open in Rigstep. It is an extra: Rigstep never needs it, and works offline.
 
 - **Who does what:** the AI app looks at pictures and decides, for example which skeleton suits the character, or where a tail needs a chain. Rigstep itself fits the joints and computes the weights, because language models are not good at exact places.
-- **AI Access** in the status bar turns it on for this window. It is off every time Rigstep starts. The same window shows what to give to the AI app, which is needed only once.
+- **AI Access** in the status bar turns it on. It is off until the user turns it on, and Rigstep remembers the choice. When two windows are open, only the first one has access. The same window shows what to give to the AI app, which is needed only once.
 - **Commands:** get the state and the bones, take a picture, import, add a skeleton, move a joint, roll a bone, add, rename and remove chains, compute weights, set the reach, bend a test pose, undo, redo, and export. They do the same as the buttons and the mouse, so the user sees them happen and can undo them. Importing and adding a skeleton cannot be undone, like when the user does that. Painting weights is left to the user.
 - **Pictures** have no perspective and a fixed size. They can show the skeleton, or what one bone moves. The AI app can point at a place in the last picture, to move a joint or to draw a chain. The camera of the user does not move.
 - An AI app cannot replace a file without saying so explicitly, and has to wait while the user is dragging something or has a question on the screen.
 - **How it works:** the AI app starts a second copy of Rigstep without a window (`rigstep --headless ++ --mcp <key>`). That copy speaks the [Model Context Protocol](https://modelcontextprotocol.io) over its standard input and output, and passes the commands on to the window over `127.0.0.1:47613`. The window only takes commands from this computer that have the key, and none from websites.
 - ChatGPT in a browser cannot reach Rigstep. The ChatGPT desktop app can, and shares its settings with Codex.
-- Pictures of the model go to the company behind the AI app. A later version can suggest a skeleton and chains with a model that runs on the computer itself, through Ollama.
+- Pictures of the model go to the company behind the AI app.
+
+## Suggest
+
+**Suggest**, in the Add Skeleton window, lets an AI model look at the character and fill in that window. The model runs on the computer of the user, so no picture leaves it. Suggest is an extra too: everything can be chosen by hand.
+
+- It needs [Ollama](https://ollama.com) with the model `qwen3-vl:8b`, a download of 6 GB. Rigstep tells how to get them when they are missing, and never downloads anything itself.
+- The model sees the character from the front, the side and the back. It counts arms and legs, and looks for hair, a tail, a skirt and a cape. Rigstep picks the skeleton from the counts, and says so when no skeleton fits.
+- It can be wrong, so the user sees the result and can change it before adding the skeleton. It does not place joints: Rigstep fits those to the model itself.
+- **Loose parts:** for every part that is ticked, with or without Suggest, Rigstep gets the chain ready after adding the skeleton. It selects the bone, fills in a name and a number of bones, turns the camera and tells what to draw. The user draws as many chains as needed and goes on to the next part.
 
 ## Using Rigstep from Brikstep
 
@@ -169,7 +178,8 @@ This README is the specification. A first slice is built:
 - joint controls in the corner, to move a joint exactly and to roll its bone,
 - a test pose, by dragging joints or turning them with rings,
 - export to glTF and GLB,
-- access for AI apps, tested with Claude Code.
+- access for AI apps, tested with Claude Code,
+- suggestions for the skeleton and loose parts, with a model in Ollama.
 
 Everything else is planned.
 

@@ -37,6 +37,22 @@ focus_mode = 0
 disabled = true
 text = "Remove"
 
+[node name="Guide" type="HBoxContainer" parent="Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="GuideTitle" type="Label" parent="Rows/Guide"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text_overrun_behavior = 3
+
+[node name="NextPart" type="Button" parent="Rows/Guide"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+text = "Next Part"
+
 [node name="ChainSettings" type="GridContainer" parent="Rows"]
 unique_name_in_owner = true
 layout_mode = 2
@@ -67,5 +83,6 @@ max_value = 12.0
 value = 3.0
 
 [connection signal="toggled" from="Rows/Buttons/AddChain" to="." method="_on_add_chain_toggled"]
+[connection signal="pressed" from="Rows/Guide/NextPart" to="." method="_on_next_part_pressed"]
 [connection signal="pressed" from="Rows/Buttons/Rename" to="." method="_on_rename_pressed"]
 [connection signal="pressed" from="Rows/Buttons/Remove" to="." method="_on_remove_pressed"]

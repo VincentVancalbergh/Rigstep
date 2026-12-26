@@ -10,6 +10,8 @@ var _temp := OS.get_temp_dir().path_join("rigstep_commands_%d.glb" % OS.get_proc
 
 
 func _initialize() -> void:
+	# The settings of the user stay as they are.
+	CommandServer.settings_path = OS.get_temp_dir().path_join("rigstep_access_%d.cfg" % OS.get_process_id())
 	_main = load("res://main/main.tscn").instantiate()
 	root.add_child(_main)
 	await process_frame
@@ -24,7 +26,12 @@ func _initialize() -> void:
 	await _check_bridge()
 	await _check_server()
 	_check_setup()
+	_check_remembering()
+	_check_answers()
+	await _check_suggestion()
+	await _check_guide()
 	DirAccess.remove_absolute(_temp)
+	DirAccess.remove_absolute(CommandServer.settings_path)
 	await process_frame
 	_main.free()
 	print("FAILED: %d" % _failures if _failures else "All tests passed.")
@@ -220,6 +227,95 @@ func _check_setup() -> void:
 	var setup: Variant = JSON.parse_string(dialog.get_setup(AiAccess.App.CLAUDE_DESKTOP))
 	_check(setup.mcpServers.rigstep.command == OS.get_executable_path(), "the setup starts this program")
 	_check(dialog.get_setup(AiAccess.App.CODEX).ends_with(" ++ --mcp test"), "the setup has the key")
+
+
+func _check_remembering() -> void:
+	var server: CommandServer = _main.get_node("CommandServer")
+	var dialog: AiAccess = _main.get_node("%AiAccessDialog")
+	server._key = ""
+	var key := server.get_key()
+	dialog._on_enabled_toggled(true)
+	server.stop()
+	server.restore()
+	_check(server.is_running(), "AI access is on again the next time")
+	dialog._on_enabled_toggled(false)
+	server.restore()
+	_check(not server.is_running(), "or stays off when the user turned it off")
+	server._key = ""
+	_check(server.get_key() == key, "and the key stays the same")
+
+
+func _check_answers() -> void:
+	var part := func(is_there: bool) -> Dictionary: return {what_you_see = "", present = is_there}
+	var seen := {description = "A dog.", arms = 0, legs = 4, hair = part.call(false), tail = part.call(true), skirt = part.call(false), cape = part.call(false), wings = part.call(false)}
+	var suggestion := _read(200, {message = {content = JSON.stringify(seen)}})
+	_check(suggestion.problem.is_empty() and suggestion.is_quadruped() and suggestion.has_tail and not suggestion.has_hair, "an answer is understood")
+	seen.erase("tail")
+	_check(_read(200, {message = {content = JSON.stringify(seen)}}).problem == Suggester.NO_ANSWER, "half an answer is refused")
+	_check(_read(200, {message = {content = "It is a dog"}}).problem == Suggester.NO_ANSWER, "an answer without a form is refused")
+	_check(_read(200, []).problem == Suggester.NO_ANSWER, "something else is refused")
+	_check(_read(404, {error = "model not found"}).problem == Suggester.NO_MODEL, "a missing model is explained")
+	_check(Suggester.read_answer(HTTPRequest.RESULT_CANT_CONNECT, 0, []).problem == Suggester.NO_OLLAMA, "a missing Ollama is explained")
+
+
+func _read(status: int, answer: Variant) -> Suggestion:
+	return Suggester.read_answer(HTTPRequest.RESULT_SUCCESS, status, JSON.stringify(answer).to_utf8_buffer())
+
+
+func _check_suggestion() -> void:
+	var options: SkeletonOptions = _main.get_node("%SkeletonOptions")
+	options.choose(SkeletonOptions.Template.HUMANOID)
+	var dog := Suggestion.new()
+	dog.legs = 4
+	options.show_suggestion(dog)
+	_check(options.is_quadruped() and options.get_profile().find_bone("Tail") < 0, "a dog without a tail gets no tail bones")
+	dog.has_tail = true
+	options.show_suggestion(dog)
+	_check(options.get_profile().find_bone("Tail4") >= 0 and options.get_parts().is_empty(), "a dog with a tail gets them from the skeleton")
+	var lion := Suggestion.new()
+	lion.arms = 2
+	lion.legs = 2
+	lion.has_hair = true
+	lion.has_tail = true
+	lion.has_skirt = true
+	options.show_suggestion(lion)
+	_check(not options.is_quadruped() and options.get_parts().size() == 3, "a lion on two legs is a humanoid with loose parts")
+	var centaur := Suggestion.new()
+	centaur.arms = 2
+	centaur.legs = 4
+	centaur.has_wings = true
+	options.show_suggestion(centaur)
+	var advice: String = options.get_node("%Advice").text
+	_check(advice.contains("No skeleton fits") and advice.contains("wings") and options.get_parts().is_empty(), "a centaur with wings is explained")
+	options.show_suggestion(null)
+	_check(not options.get_node("%Suggest").disabled and not options.get_node("%Advice").visible, "the user can stop waiting")
+
+
+func _check_guide() -> void:
+	var rig := _main.rig
+	await _run("import_model", {path = ProjectSettings.globalize_path("res://tests/character.glb")})
+	var options: SkeletonOptions = _main.get_node("%SkeletonOptions")
+	options.choose(SkeletonOptions.Template.HUMANOID)
+	options.get_node("%Skirt").button_pressed = true
+	options.get_node("%Cape").button_pressed = true
+	await _main._on_skeleton_options_confirmed()
+	await physics_frame
+	await physics_frame
+	var panel := _main.bone_panel
+	var snap: BaseButton = _main.get_node("%SnapToMiddle")
+	_check(panel.is_guiding() and panel.is_adding_chain() and not snap.button_pressed, "the first part is ready to draw")
+	_check(_main.get_selected_bone() == rig.find_bone("Hips") and panel.get_chain_name() == "Skirt", "it hangs on the right bone")
+	_point("front")
+	var top := _commands.picture.get_point(rig.joint_positions[rig.find_bone("LeftUpperLeg")])
+	var bottom := _commands.picture.get_point(rig.joint_positions[rig.find_bone("LeftLowerLeg")])
+	_main._on_chain_drawer_drawn(_main.chain_drawer.trace([top, bottom], _commands.picture.camera, false))
+	_check(rig.find_bone("LeftSkirt_1") >= 0 and panel.is_guiding(), "after a chain, the user can draw another one")
+	panel._on_next_part_pressed()
+	_check(_main.get_selected_bone() == rig.find_bone("UpperChest") and panel.get_chain_name() == "Cape", "then comes the next part")
+	panel._on_next_part_pressed()
+	_check(not panel.is_guiding() and not panel.is_adding_chain() and snap.button_pressed, "after the last one, everything is as before")
+	_main.load_model(ProjectSettings.globalize_path("res://tests/character.glb"))
+	_check(options.get_parts().is_empty(), "a new model starts without parts")
 
 
 # Puts the camera for pictures in place. Without a window there is no picture.

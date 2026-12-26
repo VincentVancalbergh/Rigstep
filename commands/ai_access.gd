@@ -28,7 +28,10 @@ func _on_enabled_toggled(enabled: bool) -> void:
 		return
 	if not enabled:
 		server.stop()
-	elif not server.start():
+		server.remember(false)
+	elif server.start():
+		server.remember(true)
+	else:
 		%Enabled.set_pressed_no_signal(false)
 		%Problem.text = "Another window of Rigstep has AI access already. Turn it off there first."
 		%Problem.visible = true

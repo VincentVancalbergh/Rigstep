@@ -25,6 +25,7 @@ var _undo := UndoRedo.new()
 var _pose_undo := UndoRedo.new()
 # Changes to the weights during a test pose. They stay when it is turned off.
 var _lasting_steps: Array[Dictionary] = []
+var _snapped_before_guide := true
 
 @onready var camera: FlyCamera = $FlyCamera
 @onready var model: Model = $Model
@@ -33,6 +34,7 @@ var _lasting_steps: Array[Dictionary] = []
 @onready var weight_view: WeightView = $WeightView
 @onready var painter: Painter = $Painter
 @onready var chain_drawer: ChainDrawer = $ChainDrawer
+@onready var suggester: Suggester = $Suggester
 @onready var bone_panel: BonePanel = %BonePanel
 @onready var controls: JointControls = %JointControls
 
@@ -44,6 +46,8 @@ func _ready() -> void:
 	_update_view()
 	if EXAMPLE_ARGUMENT in OS.get_cmdline_user_args():
 		show_example()
+	elif DisplayServer.get_name() != "headless":
+		$CommandServer.restore()
 
 
 func _process(_delta: float) -> void:
@@ -146,6 +150,7 @@ func load_model(path: String) -> bool:
 		return false
 	model_path = path
 	_remove_skeleton()
+	%SkeletonOptions.forget_suggestion()
 	controls.set_model_height(model.get_bounds().size.y)
 	_focus()
 	_update_view()
@@ -244,7 +249,47 @@ func use_source_skeleton() -> void:
 
 
 func _on_skeleton_options_confirmed() -> void:
-	add_skeleton()
+	var parts: Array[LoosePart] = %SkeletonOptions.get_parts()
+	await add_skeleton()
+	_snapped_before_guide = %SnapToMiddle.button_pressed
+	bone_panel.start_guide(parts)
+
+
+func _on_suggest_pressed() -> void:
+	if suggester.is_busy():
+		return
+	%SkeletonOptions.show_waiting()
+	var pictures: Array[PackedByteArray] = []
+	var bounds := model.get_bounds()
+	for view in Suggester.VIEWS:
+		suggester.picture.aim(view, bounds.get_center(), bounds.get_longest_axis_size(), 1.0)
+		pictures.append(await take_picture(suggester.picture, false, -1, Suggester.PICTURE_SIZE))
+	# The user can close the dialog in the meantime.
+	var suggestion: Suggestion = await suggester.ask(pictures) if %SkeletonOptions.visible else null
+	%SkeletonOptions.show_suggestion(suggestion)
+
+
+func _on_skeleton_options_visibility_changed() -> void:
+	if not %SkeletonOptions.visible:
+		suggester.cancel()
+
+
+# Puts everything ready to draw the chains of one part.
+func _on_part_started(part: LoosePart) -> void:
+	for parent in part.parents:
+		if rig.find_bone(parent) >= 0:
+			select_bone(rig.find_bone(parent))
+			break
+	%SnapToMiddle.button_pressed = part.in_middle
+	var bounds := model.get_bounds()
+	camera.look_from(deg_to_rad(part.view_angle))
+	camera.focus_on(bounds.get_center(), bounds.get_longest_axis_size() * 0.65)
+	%Status.text = part.advice
+
+
+func _on_guide_ended() -> void:
+	%SnapToMiddle.button_pressed = _snapped_before_guide
+	%Status.text = "The chains are done. Check the joints, then press Compute Weights."
 
 
 ## Adds the skeleton that is chosen in the dialog for it. Returns what the user has
@@ -354,6 +399,8 @@ func add_chain(line: PackedVector3Array, chain_name: String, count: int, mirror:
 	var note := ""
 	if rig.keeps_weights:
 		note = " The weights of the file do not know them: paint them, or press Compute Weights."
+	if bone_panel.is_guiding():
+		note += " Draw another one, or go on with the button on the right."
 	%Status.text = "Added %d bones, starting with %s.%s" % [rig.get_bone_count() - before, first, note]
 
 
@@ -793,12 +840,12 @@ func _on_test_pose_toggled(enabled: bool) -> void:
 
 ## Takes a picture of the model for another program. With a bone in [param
 ## weights_of], the colors show what that bone moves.
-func take_picture(picture: Picture, show_skeleton: bool, weights_of: int) -> PackedByteArray:
+func take_picture(picture: Picture, show_skeleton: bool, weights_of: int, pixels := 1000) -> PackedByteArray:
 	rig.show_branch(-1)
 	rig.roll_dot.visible = false
 	await get_tree().process_frame
 	weight_view.show_bone(rig, skinner.weights, weights_of)
-	var file := picture.take(show_skeleton)
+	var file := picture.take(show_skeleton, pixels)
 	rig.roll_dot.visible = _selected != null
 	_update_shown_joints()
 	_update_weights()

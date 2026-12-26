@@ -28,14 +28,17 @@ func aim(view: String, center: Vector3, model_size: float, zoom: float) -> void:
 
 
 ## Returns the picture as a JPEG file, or nothing without a graphics card.
-func take(show_skeleton: bool) -> PackedByteArray:
+func take(show_skeleton: bool, pixels := 1000) -> PackedByteArray:
 	if DisplayServer.get_name() == "headless":
 		return []
 	camera.set_cull_mask_value(SKELETON_LAYER, show_skeleton)
 	render_target_update_mode = SubViewport.UPDATE_ONCE
 	# This also works while the window is minimized.
 	RenderingServer.force_draw(false)
-	return get_texture().get_image().save_jpg_to_buffer(0.9)
+	var image := get_texture().get_image()
+	if pixels != size.x:
+		image.resize(pixels, pixels, Image.INTERPOLATE_LANCZOS)
+	return image.save_jpg_to_buffer(0.9)
 
 
 func get_point(place: Vector3) -> Vector2:
