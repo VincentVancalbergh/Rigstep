@@ -26,6 +26,8 @@ var _lasting_steps: Array[Dictionary] = []
 @onready var skinner: Skinner = $Skinner
 @onready var weight_view: WeightView = $WeightView
 @onready var painter: Painter = $Painter
+@onready var chain_drawer: ChainDrawer = $ChainDrawer
+@onready var bone_panel: BonePanel = %BonePanel
 @onready var controls: JointControls = %JointControls
 
 
@@ -63,7 +65,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _is_dragging() -> bool:
-	return _dragging or controls.is_dragging() or painter.is_busy()
+	return _dragging or controls.is_dragging() or painter.is_busy() or chain_drawer.is_busy()
 
 
 func _get_history() -> UndoRedo:
@@ -129,6 +131,7 @@ func _remove_skeleton() -> void:
 	_dragging = false
 	%TestPose.button_pressed = false
 	%Paint.button_pressed = false
+	bone_panel.stop_adding()
 	painter.forget()
 	rig.clear()
 	skinner.forget()
@@ -146,6 +149,7 @@ func _update_view() -> void:
 	%Paint.disabled = not ready_to_use
 	%TestPose.disabled = not ready_to_use
 	%Export.disabled = not ready_to_use
+	bone_panel.show_bone(rig.is_created(), _selected != null and rig.is_added(_selected.bone))
 	_update_weights()
 
 
@@ -215,6 +219,13 @@ func _on_skeleton_options_confirmed() -> void:
 
 
 func _fill_bone_tree() -> void:
+	# After a change, the same bones stay folded.
+	var folded := {}
+	var old: TreeItem = %Bones.get_root()
+	while old:
+		folded[old.get_text(0)] = old.collapsed
+		old = old.get_next_in_tree()
+	%Bones.clear()
 	%Bones.create_item()
 	var items: Array[TreeItem] = []
 	for bone in rig.get_bone_count():
@@ -223,8 +234,7 @@ func _fill_bone_tree() -> void:
 		item.set_text(0, rig.get_bone_name(bone))
 		item.set_metadata(0, bone)
 		items.append(item)
-		if rig.get_bone_name(bone).to_lower().contains("hand"):
-			item.collapsed = true
+		item.collapsed = folded.get(item.get_text(0), item.get_text(0).to_lower().contains("hand"))
 
 
 func _on_bones_item_selected() -> void:
@@ -241,6 +251,9 @@ func _select(joint: Joint) -> void:
 	_update_shown_joints()
 	rig.mark_roll(joint.bone)
 	_update_weights()
+	bone_panel.show_bone(true, rig.is_added(joint.bone))
+	if bone_panel.is_adding_chain():
+		_explain_chain()
 	var item: TreeItem = %Bones.get_root()
 	while item and item.get_metadata(0) != joint.bone:
 		item = item.get_next_in_tree()
@@ -248,6 +261,137 @@ func _select(joint: Joint) -> void:
 		item.uncollapse_tree()
 		item.select(0)
 		%Bones.scroll_to_item(item)
+
+
+func _on_add_chain_toggled(enabled: bool) -> void:
+	if enabled:
+		%TestPose.button_pressed = false
+		%Paint.button_pressed = false
+		_explain_chain()
+	chain_drawer.enabled = enabled
+
+
+func _explain_chain() -> void:
+	if _selected:
+		%Status.text = "Draw on the model from the root of the hair to its tip. The bones will hang on %s. Turn off Snap to Middle to stay just below the surface." % _selected.name
+	else:
+		%Status.text = "Pick the bone that the chain hangs on in the list on the right, such as Head for hair."
+
+
+# The parent stays selected, to draw the next chain on it.
+func _on_chain_drawer_drawn(line: PackedVector3Array) -> void:
+	if not _selected:
+		_explain_chain()
+		return
+	var before := rig.get_bone_count()
+	var bones := rig.get_bones()
+	var first := rig.add_chain(bones, _selected.bone, bone_panel.get_chain_name(), line, bone_panel.get_bone_count(), %Mirror.button_pressed, model.contains)
+	_change_bones("Add Chain", bones, _get_paint())
+	var note := ""
+	if rig.keeps_weights:
+		note = " The weights of the file do not know them: paint them, or press Compute Weights."
+	%Status.text = "Added %d bones, starting with %s.%s" % [rig.get_bone_count() - before, first, note]
+
+
+func _on_chain_drawer_missed() -> void:
+	%Status.text = "That line is next to the model. Draw it on the model."
+
+
+func _on_remove_bone_pressed() -> void:
+	var removed := PackedInt32Array([_selected.bone])
+	var twin := rig.get_twin(_selected.bone)
+	if %Mirror.button_pressed and twin >= 0:
+		removed.append(twin)
+	var bones := Rig.Bones.new()
+	var numbers := rig.remove_from(bones, removed)
+	# Paint is kept by the number of the bone.
+	var paint := {}
+	var old_paint := _get_paint()
+	for point: int in old_paint:
+		var painted := {}
+		for bone: int in old_paint[point]:
+			if numbers.has(bone):
+				painted[numbers[bone]] = old_paint[point][bone]
+		if painted:
+			paint[point] = painted
+	var parent := rig.get_bone_name(rig.get_bone_parent(_selected.bone))
+	_change_bones("Remove Bone", bones, paint)
+	_select(rig.get_joint(rig.find_bone(parent)))
+
+
+func _on_rename_bone_pressed() -> void:
+	%Bones.edit_selected(true)
+
+
+func _on_bones_item_edited() -> void:
+	var item: TreeItem = %Bones.get_edited()
+	var bone: int = item.get_metadata(0)
+	_rename_bone(bone, item.get_text(0))
+	# The new name can be refused, or cleaned up.
+	item.set_text(0, rig.get_bone_name(bone))
+
+
+func _rename_bone(bone: int, to: String) -> void:
+	var old := rig.get_bones().names
+	var names := old.duplicate()
+	names[bone] = to.strip_edges().validate_node_name()
+	var twin := rig.get_twin(bone)
+	if %Mirror.button_pressed and twin >= 0:
+		var twin_names := rig.get_twin_names(names[bone])
+		if twin_names.is_empty():
+			%Status.text = "Mirror needs Left or Right in the name. Turn Mirror off to rename only this bone."
+			return
+		names[twin] = twin_names[0]
+	for i: int in [bone, twin]:
+		if i >= 0 and (names[i].is_empty() or names.count(names[i]) > 1):
+			%Status.text = "Every bone needs a name of its own."
+			return
+	if names == old:
+		return
+	_undo.create_action("Rename Bone")
+	_undo.add_do_method(_set_names.bind(names))
+	_undo.add_undo_method(_set_names.bind(old))
+	_undo.commit_action()
+
+
+func _set_names(names: PackedStringArray) -> void:
+	rig.set_names(names)
+	if rig.is_skinned():
+		skinner.rebind(model, rig)
+	var item: TreeItem = %Bones.get_root().get_next_in_tree()
+	while item:
+		item.set_text(0, names[item.get_metadata(0)])
+		item = item.get_next_in_tree()
+
+
+func _get_paint() -> Dictionary:
+	return skinner.weights.get_painted() if skinner.weights else {}
+
+
+func _change_bones(action: String, bones: Rig.Bones, paint: Dictionary) -> void:
+	_undo.create_action(action)
+	_undo.add_do_method(_set_bones.bind(bones, paint))
+	_undo.add_undo_method(_set_bones.bind(rig.get_bones(), _get_paint()))
+	_undo.commit_action()
+
+
+func _set_bones(bones: Rig.Bones, paint: Dictionary) -> void:
+	%TestPose.button_pressed = false
+	%Paint.button_pressed = false
+	var selected := rig.get_bone_name(_selected.bone) if _selected else ""
+	var had_weights := rig.is_skinned() or skinner.is_busy()
+	_selected = null
+	rig.set_bones(bones)
+	_fill_bone_tree()
+	if rig.find_bone(selected) >= 0:
+		_select(rig.get_joint(rig.find_bone(selected)))
+	if skinner.weights:
+		skinner.weights.replace_painted(paint)
+	if had_weights and rig.keeps_weights:
+		skinner.skin_from_source(model, rig)
+	elif had_weights:
+		_compute_weights()
+	_update_view()
 
 
 func _on_only_selected_toggled(_enabled: bool) -> void:
@@ -461,6 +605,8 @@ func _on_reach_drag_ended(_changed: bool) -> void:
 
 
 func _on_paint_toggled(enabled: bool) -> void:
+	if enabled:
+		bone_panel.stop_adding()
 	_update_shown_joints()
 	_update_weights()
 	if enabled:
@@ -523,4 +669,5 @@ func _on_test_pose_toggled(enabled: bool) -> void:
 	_pose_undo.clear_history()
 	rig.reset_pose()
 	if enabled:
+		bone_panel.stop_adding()
 		%Status.text = "Drag a joint, or a ring in the corner, to bend the model. Turn off Test Pose to go back."

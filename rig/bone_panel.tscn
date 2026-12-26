@@ -1,0 +1,71 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://rig/bone_panel.gd" id="1"]
+
+[node name="BonePanel" type="PanelContainer"]
+script = ExtResource("1")
+
+[node name="Rows" type="VBoxContainer" parent="."]
+layout_mode = 2
+
+[node name="Buttons" type="HBoxContainer" parent="Rows"]
+layout_mode = 2
+
+[node name="AddChain" type="Button" parent="Rows/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Add a row of bones to the selected bone, for hair, a tail or a skirt. Draw it on the model, from the root to the tip."
+focus_mode = 0
+disabled = true
+toggle_mode = true
+text = "Add Chain"
+
+[node name="Rename" type="Button" parent="Rows/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Rename the selected bone. Only for bones that you added, because engines look for the names of the others."
+focus_mode = 0
+disabled = true
+text = "Rename"
+
+[node name="Remove" type="Button" parent="Rows/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Remove the selected bone and all bones below it. Only for bones that you added."
+focus_mode = 0
+disabled = true
+text = "Remove"
+
+[node name="ChainSettings" type="GridContainer" parent="Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+columns = 2
+
+[node name="NameLabel" type="Label" parent="Rows/ChainSettings"]
+layout_mode = 2
+text = "Name"
+
+[node name="ChainName" type="LineEdit" parent="Rows/ChainSettings"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Every bone gets this name and a number. With Mirror, the name starts with Left or Right."
+text = "Hair"
+max_length = 40
+
+[node name="CountLabel" type="Label" parent="Rows/ChainSettings"]
+layout_mode = 2
+text = "Bones"
+
+[node name="BoneCount" type="SpinBox" parent="Rows/ChainSettings"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "More bones bend more smoothly. Three suit most hair, five or six a long tail."
+min_value = 2.0
+max_value = 12.0
+value = 3.0
+
+[connection signal="toggled" from="Rows/Buttons/AddChain" to="." method="_on_add_chain_toggled"]
+[connection signal="pressed" from="Rows/Buttons/Rename" to="." method="_on_rename_pressed"]
+[connection signal="pressed" from="Rows/Buttons/Remove" to="." method="_on_remove_pressed"]

@@ -64,6 +64,11 @@ func restore(painted: Dictionary) -> void:
 		_mix_point(point)
 
 
+## Replaces all paint. It shows with the next [method set_base].
+func replace_painted(painted: Dictionary) -> void:
+	_painted = painted.duplicate()
+
+
 ## Removes all paint.
 func clear() -> void:
 	var points := _painted.keys()

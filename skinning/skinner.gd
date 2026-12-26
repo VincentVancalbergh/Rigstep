@@ -143,7 +143,7 @@ func _collect(model: Model, rig: Rig) -> AutoWeights:
 			var parent := rig.get_bone_parent(bone)
 			while parent >= 0 and rig.unweighted_bones.has(parent):
 				parent = rig.get_bone_parent(parent)
-			solver.add_bone(bone, rig.joint_positions[bone], rig.get_bone_end(bone), parent)
+			solver.add_bone(bone, rig.joint_positions[bone], rig.get_bone_end(bone), parent, rig.get_chain_length(bone))
 	solver.mesh = model.get_points()
 	return solver
 

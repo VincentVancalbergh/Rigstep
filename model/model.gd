@@ -86,8 +86,9 @@ func get_bounds() -> AABB:
 
 
 ## Returns the point halfway between the surface the ray enters and the surface
-## where it leaves the model again, or null when the ray misses.
-func find_middle(from: Vector3, direction: Vector3) -> Variant:
+## where it leaves the model again, or null when the ray misses. It is never
+## deeper than [param max_depth] below the surface.
+func find_middle(from: Vector3, direction: Vector3, max_depth := INF) -> Variant:
 	var entry: Variant = null
 	var last := Vector3.ZERO
 	var depth := 0
@@ -109,7 +110,27 @@ func find_middle(from: Vector3, direction: Vector3) -> Variant:
 		query.from = last + direction * 0.0001
 	if entry == null:
 		return null
-	return (entry + last) / 2.0
+	return entry + direction * minf(entry.distance_to(last) / 2.0, max_depth)
+
+
+## True when a place is in or on the model. Hair often is a heap of loose
+## strands with holes, so it only looks whether the model is all around.
+func contains(at: Vector3) -> bool:
+	var space := get_world_3d().direct_space_state
+	var near := PhysicsShapeQueryParameters3D.new()
+	var sphere := SphereShape3D.new()
+	sphere.radius = get_bounds().size.y * 0.015
+	near.shape = sphere
+	near.transform.origin = at
+	if space.intersect_shape(near, 1):
+		return true
+	var hits := 0
+	for direction: Vector3 in [Vector3.LEFT, Vector3.RIGHT, Vector3.UP, Vector3.DOWN, Vector3.FORWARD, Vector3.BACK]:
+		var query := PhysicsRayQueryParameters3D.create(at, at + direction * RAY_LENGTH)
+		query.hit_back_faces = true
+		hits += int(not space.intersect_ray(query).is_empty())
+	# A skirt is open at the bottom.
+	return hits >= 5
 
 
 # The normal in the raycast result always faces the ray, so it cannot tell the

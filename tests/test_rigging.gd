@@ -67,6 +67,8 @@ func _initialize() -> void:
 	_check_example(main)
 	await _check_quadrupeds(main)
 	await _check_humanoids(main)
+	await _check_chains(main)
+	await _check_chains_on_file(main)
 	await process_frame
 	main.free()
 	print("FAILED: %d" % _failures if _failures else "All tests passed.")
@@ -157,8 +159,142 @@ func _check_humanoids(main: Node) -> void:
 	_check(rig.get_bone_count() == 56 and "could not find" in main.get_node("%Status").text, "a model without arms still gets a skeleton")
 
 
+func _check_chains(main: Node) -> void:
+	var rig: Rig = main.get_node("Rig")
+	# Two braids behind the back, and a tail that is only on the left.
+	var extra: Array = [[Vector3(0.1, 0.85, -0.3), Vector3(0.05, 0.05, 0.5), 0.0]]
+	for side: float in [-1.0, 1.0]:
+		extra.append([Vector3(side * 0.06, 1.68, -0.14), Vector3(0.04, 0.05, 0.24), 0.0])
+		extra.append([Vector3(side * 0.06, 1.4, -0.24), Vector3(0.04, 0.6, 0.04), 0.0])
+	_import_person(main, 0.0, 0.0, extra)
+	await _add_skeleton(main)
+	await physics_frame
+	await physics_frame
+	main._compute_weights()
+	await main.skinner.finished
+	var before := rig.get_bones()
+	var rests: Array[Transform3D] = []
+	for bone in rig.get_bone_count():
+		rests.append(rig.get_bone_global_rest(bone))
+	var body := main.skinner.weights as PaintedWeights
+	var nose := body.mesh.points.find(_find_furthest(body.mesh.points, Vector3(0, 0.6, 1)))
+	var old_weight := body.get_weight(nose, rig.find_bone("Head"))
+
+	main._select(rig.get_joint(rig.find_bone("Head")))
+	main.bone_panel.get_node("%AddChain").button_pressed = true
+	main.camera.position = Vector3(0, 1.2, -3)
+	main.camera.rotation = Vector3(0, PI, 0)
+	_draw_chain(main, [Vector3(0.06, 1.66, -0.24), Vector3(0.06, 1.12, -0.24)])
+	_check(rig.get_bone_count() == before.names.size() + 6, "a chain comes on both sides")
+	if rig.find_bone("RightHair_1") < 0:
+		return
+	_check(rig.get_bone_parent(rig.find_bone("RightHair_1")) == rig.find_bone("Head"), "it hangs on the selected bone")
+	_check(rig.get_twin(rig.find_bone("LeftHair_2")) == rig.find_bone("RightHair_2"), "its sides are twins")
+	var joint := rig.joint_positions[rig.find_bone("LeftHair_2")]
+	_check(joint.distance_to(Vector3(0.06, 1.48, -0.24)) < 0.03, "its joints lie in the middle of the braid")
+	var stays := true
+	for bone in rests.size():
+		stays = stays and rig.get_bone_global_rest(bone).is_equal_approx(rests[bone])
+	_check(stays, "the other bones stay as they were")
+	await main.skinner.finished
+	_check_weights(rig)
+	var tip := body.mesh.points.find(_find_furthest(body.mesh.points, Vector3(0.3, -1, -4)))
+	_check(body.mesh.points[tip].z < -0.4, "the furthest point back is the tail")
+	var braid := _find_nearest(body.mesh.points, Vector3(0.08, 1.1, -0.26))
+	_check(body.get_weight(braid, rig.find_bone("LeftHair_3")) > 0.8, "the end of the braid follows its last bone")
+	_check(absf(body.get_weight(nose, rig.find_bone("Head")) - old_weight) < 0.01, "the face still follows the head")
+
+	# A second one gets another name, and the tail has no twin.
+	_draw_chain(main, [Vector3(0.06, 1.66, -0.24), Vector3(0.06, 1.12, -0.24)])
+	_check(rig.find_bone("LeftHair2_1") >= 0, "a second chain gets a name of its own")
+	main._undo.undo()
+	_check(rig.find_bone("LeftHair2_1") < 0 and rig.find_bone("LeftHair_1") >= 0, "adding a chain can be undone")
+	main._select(rig.get_joint(rig.find_bone("Hips")))
+	main.bone_panel.get_node("%ChainName").text = "Tail"
+	main.camera.position = Vector3(3, 0.9, -0.3)
+	main.camera.rotation = Vector3(0, PI / 2.0, 0)
+	_draw_chain(main, [Vector3(0.1, 0.85, -0.15), Vector3(0.1, 0.85, -0.53)])
+	_check(rig.find_bone("Tail_1") >= 0 and rig.find_bone("LeftTail_1") < 0, "a tail on one side has no twin")
+	await main.skinner.finished
+
+	# Paint has to stay with its bone when others are removed.
+	var tail := rig.find_bone("Tail_3")
+	body.set_weight(tip, tail, 0.5)
+	main._select(rig.get_joint(rig.find_bone("LeftHair_2")))
+	main._on_remove_bone_pressed()
+	_check(rig.find_bone("RightHair_2") < 0 and rig.find_bone("LeftHair_3") < 0 and rig.find_bone("LeftHair_1") >= 0, "a bone is removed with those below it, on both sides")
+	await main.skinner.finished
+	_check(rig.find_bone("Tail_3") != tail and is_equal_approx(body.get_weight(tip, rig.find_bone("Tail_3")), 0.5), "the paint stays with its bone")
+	_check_weights(rig)
+	main._undo.undo()
+	await main.skinner.finished
+	_check(rig.find_bone("Tail_3") == tail and is_equal_approx(body.get_weight(tip, tail), 0.5), "removing can be undone")
+	_check_export(rig)
+
+	_rename(main, "LeftHair_1", "LeftBraid")
+	_check(rig.find_bone("RightBraid") >= 0 and rig.find_bone("LeftHair_1") < 0, "a bone and its twin are renamed")
+	_rename(main, "LeftHair_2", "Head")
+	_check(rig.find_bone("LeftHair_2") >= 0, "two bones cannot have the same name")
+	main._undo.undo()
+	_check(rig.find_bone("LeftHair_1") >= 0, "renaming can be undone")
+	_check_export(rig)
+
+
+# The weights of a file stay as they are when a chain is added.
+func _check_chains_on_file(main: Node) -> void:
+	var rig: Rig = main.get_node("Rig")
+	main.show_example()
+	await physics_frame
+	await physics_frame
+	var before := rig.get_bones()
+	var rest := rig.get_bone_global_rest(rig.find_bone("pelvis"))
+	var weights := _get_weights(rig)
+	main._select(rig.get_joint(rig.find_bone("pelvis")))
+	main.bone_panel.get_node("%AddChain").button_pressed = true
+	main.camera.position = Vector3(0, 0.9, 3)
+	main.camera.rotation = Vector3.ZERO
+	_draw_chain(main, [Vector3(0, 1.0, 0), Vector3(0, 1.3, 0)])
+	_check(rig.get_bone_count() == before.names.size() + 3, "a chain can be added to the skeleton of a file")
+	_check(rig.keeps_weights and _get_weights(rig) == weights, "the weights of the file stay")
+	_check(rig.get_bone_global_rest(rig.find_bone("pelvis")).is_equal_approx(rest), "the bones of the file keep their direction")
+	_check_export(rig)
+	main._undo.undo()
+	_check(rig.get_bones().names == before.names and rig.is_skinned(), "that can be undone")
+
+
+# Draws with the mouse from one place on the model to another.
+func _draw_chain(main: Node, places: Array) -> void:
+	var points := PackedVector2Array()
+	# Without a window, the screen is too small to draw on.
+	root.size = Vector2i(1280, 800)
+	for place: Vector3 in places:
+		points.append(main.camera.unproject_position(place))
+	main.chain_drawer._finish(points)
+
+
+func _rename(main: Node, from: String, to: String) -> void:
+	var names: PackedStringArray = main.rig.get_bones().names
+	main._rename_bone(names.find(from), to)
+
+
+func _find_furthest(points: PackedVector3Array, direction: Vector3) -> Vector3:
+	var best := points[0]
+	for point in points:
+		if point.dot(direction) > best.dot(direction):
+			best = point
+	return best
+
+
+func _find_nearest(points: PackedVector3Array, place: Vector3) -> int:
+	var best := 0
+	for i in points.size():
+		if points[i].distance_to(place) < points[best].distance_to(place):
+			best = i
+	return best
+
+
 # A person made of boxes that faces +Z before it is turned.
-func _import_person(main: Node, arm_angle: float, degrees: float) -> void:
+func _import_person(main: Node, arm_angle: float, degrees: float, extra := []) -> void:
 	var parts: Array = [
 		[Vector3(0, 1.15, 0), Vector3(0.34, 0.6, 0.2), 0.0],
 		[Vector3(0, 1.5, 0), Vector3(0.1, 0.2, 0.1), 0.0],
@@ -169,7 +305,7 @@ func _import_person(main: Node, arm_angle: float, degrees: float) -> void:
 		parts.append([Vector3(side * 0.12, 0.04, 0.06), Vector3(0.1, 0.08, 0.26), 0.0])
 		var turn := Basis(Vector3.BACK, -side * deg_to_rad(arm_angle))
 		parts.append([Vector3(side * 0.2, 1.4, 0) + turn * Vector3(side * 0.3, 0, 0), Vector3(0.7, 0.08, 0.08), turn])
-	_import_boxes(main, parts, degrees)
+	_import_boxes(main, parts + extra, degrees)
 
 
 # An animal made of boxes that faces +Z before it is turned. Its back is at 1.

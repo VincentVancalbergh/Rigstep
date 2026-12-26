@@ -57,7 +57,13 @@ A desktop app for Windows, macOS and Linux, built with [Godot 4](https://godoten
 - **Import a skeleton** from another rigged glTF file.
 - **Fitting:** drag joints onto the model. A dropped joint lands inside the mesh, halfway between the front and back surface under the cursor, so it is always roughly in the right place. Turning off Snap to Middle keeps the depth the joint already has, seen from the camera. That way joints such as the eyes can be moved to the front of the model from a side view. Mirroring is on by default: placing the left elbow also places the right one. Child joints move along with their parent; holding Shift leaves them where they are.
 - **Only Selected** hides every joint except the selected one and all joints below it, to work in crowded places such as the hands and the face. The bone list still shows the whole skeleton, to pick another joint.
-- **Editing:** add, remove, rename and re-parent bones; adjust bone roll with a handle instead of typing numbers.
+- **Add Chain** adds a row of bones to the selected bone, for hair, a beard, a tail, a skirt or a cape. Those usually move with physics in the engine, such as `SpringBoneSimulator3D` in Godot. Wings are animated by hand instead, and are not what this is for.
+  - Draw a line on the model, from the root to the tip, and choose a name and the number of bones. The bone it hangs on stays selected, to draw the next chain.
+  - The joints lie in the middle of the model under the line. With Snap to Middle off they stay just below the surface, for a beard or the front of a skirt.
+  - With Mirror on, the other side gets the same chain when the model has something there. A chain in the middle of the body becomes straight.
+  - Added bones can be renamed and removed. Those of a template or a file cannot, because engines look for their names.
+  - Added bones never change how the other bones point, so animations for the standard skeleton keep working.
+- **Editing:** add single bones and re-parent bones; adjust bone roll with a handle instead of typing numbers.
 - **Joint controls:** a panel in the corner of the screen, for small corrections to the selected joint. Three arrows move it along X, Y and Z, and three fields take exact numbers. They never snap to the middle of the model, whatever Snap to Middle says. Mirroring, Shift and undo work as when dragging the joint itself. The panel is seen from the same side as the model.
 - **Bone roll:** the green ring in the joint controls rolls the bone of the selected joint around its own length. A green dot next to the joint itself shows which way the bone faces, and the status bar shows the angle. Rolling moves no joints and keeps the weights. With mirroring on, the bone on the other side rolls the opposite way.
 
@@ -66,6 +72,7 @@ A desktop app for Windows, macOS and Linux, built with [Godot 4](https://godoten
 - Rigstep computes starting weights from the skeleton and the mesh. The first version uses each vertex's distance to the nearest bones, followed by smoothing. The distance is how far it is to travel through the inside of the model and along its surface, not a straight line through the air. That way a hand does not pull at the clothes or wings next to it. A bone that sticks out of the model gets in through its parent bone. Where two parts are really fused together, such as a hand that is one surface with a pocket, the weights can still cross. A later version can add a heat-diffusion method like Blender's automatic weights. Automatic weight values are kept seperate from later hand-painted ones so moving a bone only edits these automatic weights.
 - Models made of several separate parts (body, armour, hair) are handled per part, so a sword does not get weights from the hand's neighbours. A part that no bone runs through, such as a belt or an armour plate, follows what it lies on.
 - What lies behind the joint of a bone counts as further away. So an upper arm does not pull at the ribs through the armpit.
+- Chains lie on top of the other bones. First the body gets its weights as if there were no chains. Then a chain takes over what is past its root and close to it, up to about half its own length. That way hair does not pull at the face. Reach makes that area larger or smaller.
 - **Reach:** a slider sets how far the selected bone reaches out over the model, from 10% to 200%. The weights change right away, also in a test pose. For example, less reach for the lower arm gives the elbow more to the upper arm. The other side follows when mirroring is on. The slider only works for weights that Rigstep computed, not for weights that came with the file.
 - **Show Weights** colours the model by the influence of the selected bone: grey for none, then from blue for a little to red for completely.
 
@@ -144,6 +151,7 @@ This README is the specification. A first slice is built:
 - a humanoid skeleton with Godot's bone names that is fitted to the model, with joint dragging, mirroring and undo,
 - automatic weights, computed again when a joint moves, with a view of the weights and a reach for every bone,
 - a quadruped skeleton that is fitted to the model, with a choice of neck and tail bones,
+- chains of extra bones for hair, tails and skirts, drawn on the model,
 - weight painting with a brush (add, subtract, smooth) or a lasso, on top of the automatic weights or those of the file,
 - joint controls in the corner, to move a joint exactly and to roll its bone,
 - a test pose, by dragging joints or turning them with rings,
