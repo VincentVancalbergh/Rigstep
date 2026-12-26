@@ -84,8 +84,10 @@ A desktop app for Windows, macOS and Linux, built with [Godot 4](https://godoten
   - **Paint** in the toolbar turns painting on, also in a test pose, where the model bends along during the stroke. Only the bone being painted shows then. Another bone can be picked in the bone list.
   - The brush size is a part of the height of the model. One stroke never changes a weight by more than the strength, however often it passes the same place.
   - The lasso selects the side of the model that faces the camera. Select Through also selects what lies behind it.
+  - **Snap to Edges** moves the border of a lasso to the nearest edge of the part inside it, such as an armor plate, belt or boot. An edge is a crease in the surface, or a change of colour or metal. Where there is no edge, the border stays on the line. It also takes the rim and the inside of a thin plate.
+  - **Make Rigid** lets the selected part follow only the selected bone, so it moves without bending. Painting and Compute Weights leave a rigid part alone, so the material around it can be smoothed safely. **Release** gives it its automatic weights again. Generated models often have their armor fused with the body, so the plates cannot be recognised as separate pieces.
   - Only the weight of the painted bone is fixed. The other bones share what is left, so they still follow the automatic weights. Weight that is taken from the only bone of a place goes to the nearest bone attached to it.
-  - Compute Weights removes the paint and starts over from automatic weights. This can be undone.
+  - Compute Weights removes the paint, except for rigid parts, and starts over from automatic weights. This can be undone.
 - **Undo** for every step, including weight strokes. Changes to the weights made in a test pose can still be undone after Test Pose is turned off.
 
 ### 5. Export
@@ -179,7 +181,7 @@ This README is the specification. A first slice is built:
 - automatic weights, computed again when a joint moves, with a view of the weights and a reach for every bone,
 - a quadruped skeleton that is fitted to the model, with a choice of neck and tail bones,
 - chains of extra bones for hair, tails and skirts, drawn on the model,
-- weight painting with a brush (add, subtract, smooth) or a lasso, on top of the automatic weights or those of the file,
+- weight painting with a brush (add, subtract, smooth) or a lasso, rigid parts such as armor plates, on top of the automatic weights or those of the file,
 - joint controls in the corner, to move a joint exactly and to roll its bone,
 - a test pose, by dragging joints or turning them with rings,
 - export to glTF and GLB,

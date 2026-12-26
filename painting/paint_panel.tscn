@@ -140,6 +140,13 @@ tooltip_text = "Also select what lies behind the visible side of the model."
 focus_mode = 0
 text = "Select Through"
 
+[node name="SnapToEdges" type="CheckBox" parent="Rows/LassoSettings"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Move the border of the selection to the edge of an armor plate, belt or boot near the line."
+focus_mode = 0
+text = "Snap to Edges"
+
 [node name="WeightLabels" type="HBoxContainer" parent="Rows/LassoSettings"]
 layout_mode = 2
 
@@ -164,6 +171,27 @@ editable = false
 value = 0.0
 scrollable = false
 
+[node name="RigidButtons" type="HBoxContainer" parent="Rows/LassoSettings"]
+layout_mode = 2
+
+[node name="MakeRigid" type="Button" parent="Rows/LassoSettings/RigidButtons"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Let the selected part follow only the selected bone, so it never bends. Painting and Compute Weights leave it alone."
+focus_mode = 0
+disabled = true
+text = "Make Rigid"
+
+[node name="Release" type="Button" parent="Rows/LassoSettings/RigidButtons"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Give the rigid points in the selection their automatic weights again. Turn on Select Through to reach the back of a plate."
+focus_mode = 0
+disabled = true
+text = "Release"
+
 [connection signal="toggled" from="Rows/Tools/Add" to="." method="_on_tool_toggled" binds= [0]]
 [connection signal="toggled" from="Rows/Tools/Subtract" to="." method="_on_tool_toggled" binds= [1]]
 [connection signal="toggled" from="Rows/Tools/Smooth" to="." method="_on_tool_toggled" binds= [2]]
@@ -174,3 +202,5 @@ scrollable = false
 [connection signal="drag_ended" from="Rows/LassoSettings/Weight" to="." method="_on_weight_drag_ended"]
 [connection signal="drag_started" from="Rows/LassoSettings/Weight" to="." method="_on_weight_drag_started"]
 [connection signal="value_changed" from="Rows/LassoSettings/Weight" to="." method="_on_weight_value_changed"]
+[connection signal="pressed" from="Rows/LassoSettings/RigidButtons/MakeRigid" to="." method="_on_make_rigid_pressed"]
+[connection signal="pressed" from="Rows/LassoSettings/RigidButtons/Release" to="." method="_on_release_pressed"]

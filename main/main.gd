@@ -534,6 +534,8 @@ func remove_bone(bone: int, mirror: bool) -> void:
 		for old: int in old_paint[point]:
 			if numbers.has(old):
 				painted[numbers[old]] = old_paint[point][old]
+		if painted and old_paint[point].has(PaintedWeights.RIGID):
+			painted[PaintedWeights.RIGID] = 1.0
 		if painted:
 			paint[point] = painted
 	var parent := rig.get_bone_name(rig.get_bone_parent(bone))
@@ -791,7 +793,8 @@ func _on_skin_pressed() -> void:
 	start_weights()
 
 
-## Computes the weights, and removes those that were made by hand.
+## Computes the weights, and removes those that were made by hand. Rigid parts
+## stay rigid.
 func start_weights() -> void:
 	var paint := skinner.weights.get_painted() if rig.is_skinned() else {}
 	if paint.is_empty() and not rig.keeps_weights:

@@ -60,6 +60,8 @@ func _initialize() -> void:
 	await _check_test_pose(main)
 	await _check_painting(main)
 	_check_lasso(main)
+	await _check_rigid(main)
+	_check_snapping()
 	_check_painting_in_pose(main)
 	await _check_computing_over_paint(main)
 	_check_export(rig)
@@ -589,6 +591,93 @@ func _check_lasso(main: Node) -> void:
 		is_split = is_split and weights.get_weight(point, leg if on_left else rig.get_twin(leg)) > 0.99
 	_check(is_split, "a lasso over both sides gives each side its own bone")
 	main._get_history().undo()
+
+
+func _check_rigid(main: Node) -> void:
+	var rig: Rig = main.get_node("Rig")
+	var painter: Painter = main.get_node("Painter")
+	var weights: PaintedWeights = main.skinner.weights
+	var panel: PaintPanel = main.get_node("%PaintPanel")
+	var leg := rig.find_bone("LeftLowerLeg")
+	var before := _get_sums(rig)
+	panel.get_node("%SnapToEdges").button_pressed = true
+	_draw_lasso(main, rig.joint_positions[leg], Vector3(0.08, 0.08, 0))
+	panel.get_node("%SnapToEdges").button_pressed = false
+	var plate := painter._selected.keys()
+	var twins := painter._selected_twins.keys()
+	_check(not plate.is_empty() and not twins.is_empty(), "a snapping lasso selects a part, on both sides")
+	panel.get_node("%MakeRigid").pressed.emit()
+	var is_rigid := func() -> bool:
+		return plate.all(func(point: int) -> bool: return weights.get_weight(point, leg) == 1.0) \
+				and twins.all(func(point: int) -> bool: return weights.get_weight(point, rig.get_twin(leg)) == 1.0)
+	_check(is_rigid.call(), "a rigid part follows one bone")
+	_check_weights(rig)
+	painter._on_weight_drag_started()
+	painter._set_selected_weight(0.2)
+	painter._on_weight_drag_ended()
+	_check(is_rigid.call(), "painting leaves a rigid part alone")
+	main.start_weights()
+	await main.skinner.finished
+	_check(is_rigid.call(), "computing weights leaves it alone too")
+	main.get_node("%Paint").button_pressed = true
+	_use_tool(main, PaintPanel.Tool.LASSO)
+	panel.get_node("%SelectThrough").button_pressed = true
+	_draw_lasso(main, rig.joint_positions[leg], Vector3(0.12, 0.12, 0))
+	panel.get_node("%Release").pressed.emit()
+	_check(not plate.any(weights.is_rigid) and not weights.is_painted(), "releasing it gives back the automatic weights")
+	main._get_history().undo()
+	_check(is_rigid.call(), "releasing can be undone")
+	main._get_history().undo()
+	await main.skinner.finished
+	main._get_history().undo()
+	_check(_is_same(_get_sums(rig), before), "making it rigid can be undone")
+
+
+# A flat square with a raised plate in the middle.
+func _check_snapping() -> void:
+	var size := 41
+	var builder := SurfaceTool.new()
+	builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for x in size:
+		for y in size:
+			var is_plate := absi(x - 20) <= 8 and absi(y - 20) <= 8
+			builder.add_vertex(Vector3(x, y, 1.5 if is_plate else 0.0) / size)
+	for x in size - 1:
+		for y in size - 1:
+			var corner := x * size + y
+			for index: int in [corner, corner + 1, corner + size, corner + size, corner + 1, corner + size + 1]:
+				builder.add_index(index)
+	var scene := MeshInstance3D.new()
+	scene.mesh = builder.commit()
+	var model := Model.new()
+	model.add_child(scene)
+	model._meshes.append(scene)
+	var mesh := MeshPoints.new()
+	mesh.add_mesh(scene.mesh, Transform3D.IDENTITY)
+	var snapper := EdgeSnapper.new(mesh, model)
+	# The line of the user is off to one side.
+	var inside := {}
+	var unsure := {}
+	var plate := {}
+	for x in size:
+		for y in size:
+			var from_line := maxi(absi(x - 22), absi(y - 21)) - 9
+			if from_line < -4:
+				inside[x * size + y] = true
+			elif from_line <= 4:
+				unsure[x * size + y] = 1.0 - absf(from_line) / 5.0
+			# The row at the foot of the plate can go either way.
+			var from_center := maxi(absi(x - 20), absi(y - 20))
+			if from_center != 9:
+				plate[x * size + y] = from_center < 9
+	var found := inside.duplicate()
+	for point in snapper.snap(inside, unsure):
+		found[point] = true
+	var wrong := 0
+	for point: int in plate:
+		wrong += int(found.has(point) != plate[point])
+	_check(wrong <= 5, "a sloppy selection snaps to the edge of a plate (%d points are off)" % wrong)
+	model.free()
 
 
 func _draw_lasso(main: Node, center: Vector3, size: Vector3) -> void:

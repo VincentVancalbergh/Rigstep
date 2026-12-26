@@ -17,6 +17,13 @@ const MAX_JUMP := 6.0
 const MIRROR_TOLERANCE := 0.02
 ## The shortest distance between two points of the lasso, in pixels.
 const LASSO_STEP := 4.0
+## How far from the line the border of a selection can snap, in times the size of
+## the selection.
+const SNAP_REACH := 0.2
+const SNAP_STEPS := 4
+## Snapping also takes what lies just behind the visible side, such as the rim
+## and the inside of a plate. This is in times the height of the model.
+const SNAP_DEPTH := 0.03
 
 @export var camera: FlyCamera
 @export var model: Model
@@ -34,6 +41,7 @@ var bone := -1:
 		_show_selection()
 
 var _surface: PaintSurface
+var _edges: EdgeSnapper
 var _is_painting := false
 var _is_drawing_lasso := false
 var _is_sliding := false
@@ -60,6 +68,8 @@ func _ready() -> void:
 	panel.weight_drag_started.connect(_on_weight_drag_started)
 	panel.weight_changed.connect(_on_weight_changed)
 	panel.weight_drag_ended.connect(_on_weight_drag_ended)
+	panel.rigid_pressed.connect(_on_rigid_pressed)
+	panel.release_pressed.connect(_on_release_pressed)
 
 
 func _process(_delta: float) -> void:
@@ -107,9 +117,10 @@ func is_busy() -> bool:
 func forget() -> void:
 	bone = -1
 	_surface = null
+	_edges = null
 	_selected.clear()
 	_selected_twins.clear()
-	panel.show_selection(0, 0.0)
+	panel.show_selection(0, 0, 0.0)
 
 
 ## Shows weights that were painted before, to undo or redo a stroke.
@@ -368,6 +379,11 @@ func _select(outline: PackedVector2Array) -> void:
 	var bounds := Rect2(outline[0], Vector2.ZERO)
 	for corner in outline:
 		bounds = bounds.expand(corner)
+	if panel.snaps_to_edges():
+		_select_snapped(outline, bounds)
+		if mirror.button_pressed and not _selected.is_empty():
+			_select_twins()
+		return
 	var tolerance := _get_height() * 0.002
 	for point in surface.posed_points.size():
 		var position := surface.posed_points[point]
@@ -379,6 +395,38 @@ func _select(outline: PackedVector2Array) -> void:
 			_selected[point] = true
 	if mirror.button_pressed and not _selected.is_empty():
 		_select_twins()
+
+
+# Everything well within the line is selected. What is near the line depends on
+# where the model has an edge.
+func _select_snapped(outline: PackedVector2Array, bounds: Rect2) -> void:
+	var surface := _get_surface()
+	var reach := minf(bounds.size.x, bounds.size.y) * SNAP_REACH
+	# From large to small, with the line itself in the middle.
+	var rings: Array[Array] = []
+	for i in range(SNAP_STEPS, -SNAP_STEPS - 1, -1):
+		rings.append(Geometry2D.offset_polygon(outline, reach * i / SNAP_STEPS) if i else [outline])
+	var unsure := {}
+	for point in surface.posed_points.size():
+		var position := surface.posed_points[point]
+		if camera.is_position_behind(position):
+			continue
+		var on_screen := camera.unproject_position(position)
+		if not bounds.grow(reach).has_point(on_screen):
+			continue
+		var depth := 0
+		while depth < rings.size() and rings[depth].any(func(ring: PackedVector2Array) -> bool: return Geometry2D.is_point_in_polygon(on_screen, ring)):
+			depth += 1
+		if depth == 0 or not (panel.selects_through() or surface.is_in_sight(point, camera.global_position, _get_height() * SNAP_DEPTH)):
+			continue
+		if depth == rings.size():
+			_selected[point] = true
+		else:
+			unsure[point] = 1.0 - absf(depth - SNAP_STEPS - 0.5) / SNAP_STEPS
+	if _edges == null:
+		_edges = EdgeSnapper.new(skinner.weights.mesh, model)
+	for point in _edges.snap(_selected, unsure):
+		_selected[point] = true
 
 
 # Every point whose mirrored place is in the selection. The two sides of a model
@@ -399,18 +447,20 @@ func _select_twins() -> void:
 
 func _show_selection() -> void:
 	if bone < 0 or skinner.weights == null or panel.tool != PaintPanel.Tool.LASSO:
-		panel.show_selection(0, 0.0)
+		panel.show_selection(0, 0, 0.0)
 		return
 	var marks := {}
 	var sum := 0.0
+	var rigid_count := 0
 	for point: int in _selected_twins:
 		marks[point] = Vector2(1.0, 0.0)
 	for point: int in _selected:
 		marks[point] = Vector2(1.0, 0.0)
 		sum += skinner.weights.get_weight(point, bone)
+		rigid_count += int(skinner.weights.is_rigid(point))
 	weight_view.set_marks({} if _is_sliding else marks)
 	if not _is_sliding:
-		panel.show_selection(_selected.size(), sum / maxi(_selected.size(), 1))
+		panel.show_selection(_selected.size(), rigid_count, sum / maxi(_selected.size(), 1))
 
 
 func _on_weight_drag_started() -> void:
@@ -434,6 +484,38 @@ func _on_weight_drag_ended() -> void:
 
 
 func _set_selected_weight(weight: float) -> void:
+	var bones := _get_selected_bones()
+	for point: int in bones:
+		_remember(point)
+		skinner.weights.restore({point: _before[point]})
+		skinner.weights.set_weight(point, bones[point], weight)
+	_show_changed(bones.keys())
+
+
+func _on_rigid_pressed() -> void:
+	_before.clear()
+	var bones := _get_selected_bones()
+	for point: int in bones:
+		_remember(point)
+		skinner.weights.make_rigid(point, bones[point])
+	_show_changed(bones.keys())
+	_record("Make Rigid")
+	_show_selection()
+
+
+func _on_release_pressed() -> void:
+	_before.clear()
+	var points := _get_selected_bones().keys()
+	for point: int in points:
+		_remember(point)
+		skinner.weights.release(point)
+	_show_changed(points)
+	_record("Release")
+	_show_selection()
+
+
+# The bone that each selected point is for.
+func _get_selected_bones() -> Dictionary:
 	var bones := {}
 	for point: int in _selected_twins:
 		bones[point] = _get_twin_bone()
@@ -441,11 +523,7 @@ func _set_selected_weight(weight: float) -> void:
 		# A lasso over both sides of the body: every side has its own bone.
 		if not bones.has(point) or _is_on_side_of(bone, point):
 			bones[point] = bone
-	for point: int in bones:
-		_remember(point)
-		skinner.weights.restore({point: _before[point]})
-		skinner.weights.set_weight(point, bones[point], weight)
-	_show_changed(bones.keys())
+	return bones
 
 
 func _is_on_side_of(side_bone: int, point: int) -> bool:

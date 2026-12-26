@@ -5,8 +5,11 @@ extends RefCounted
 ##
 ## Only the weight of a painted bone on a painted point is fixed. The other
 ## bones share what is left there, so they still follow the automatic weights.
+## A rigid point follows a single bone, until it is released.
 
 const TINY := 0.0001
+## Marks a rigid point among its painted bones.
+const RIGID := -1
 
 var mesh: MeshPoints
 ## The weights to use, with one entry per surface of the model.
@@ -69,12 +72,29 @@ func replace_painted(painted: Dictionary) -> void:
 	_painted = painted.duplicate()
 
 
-## Removes all paint.
+## Removes all paint, except that of rigid points.
 func clear() -> void:
-	var points := _painted.keys()
-	_painted.clear()
-	for point: int in points:
+	for point: int in _painted.keys():
+		if not is_rigid(point):
+			_painted.erase(point)
+			_mix_point(point)
+
+
+## Makes a point follow only [param bone]. Painting does not change it any more.
+func make_rigid(point: int, bone: int) -> void:
+	_painted[point] = {bone: 1.0, RIGID: 1.0}
+	_mix_point(point)
+
+
+## Gives a rigid point its automatic weights again.
+func release(point: int) -> void:
+	if is_rigid(point):
+		_painted.erase(point)
 		_mix_point(point)
+
+
+func is_rigid(point: int) -> bool:
+	return _painted.has(point) and _painted[point].has(RIGID)
 
 
 func get_weight(point: int, bone: int) -> float:
@@ -113,7 +133,7 @@ func get_vertices(point: int) -> PackedInt32Array:
 ## together they never pass one.
 func set_weight(point: int, bone: int, weight: float) -> void:
 	var before := get_weight(point, bone)
-	if absf(before - weight) < TINY:
+	if absf(before - weight) < TINY or is_rigid(point):
 		return
 	var painted: Dictionary = _painted.get(point, {}).duplicate()
 	var room := (1.0 - weight) / (1.0 - before) if before < 1.0 - TINY else 0.0
@@ -144,6 +164,10 @@ func _mix_point(point: int) -> void:
 
 func _mix(point: int, painted: Dictionary, surface: int, first_slot: int, count: int) -> Dictionary:
 	var mixed := {}
+	if painted.has(RIGID):
+		for bone: int in painted:
+			if bone != RIGID:
+				return {bone: 1.0}
 	for bone: int in painted:
 		if painted[bone] > TINY:
 			mixed[bone] = painted[bone]

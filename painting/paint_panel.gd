@@ -6,6 +6,8 @@ signal changed
 signal weight_drag_started
 signal weight_changed
 signal weight_drag_ended
+signal rigid_pressed
+signal release_pressed
 
 enum Tool { ADD, SUBTRACT, SMOOTH, LASSO }
 
@@ -40,15 +42,24 @@ func selects_through() -> bool:
 	return %SelectThrough.button_pressed
 
 
+func snaps_to_edges() -> bool:
+	return %SnapToEdges.button_pressed
+
+
 func get_weight() -> float:
 	return %Weight.value / 100.0
 
 
-## Shows the size of the selection and its average weight.
-func show_selection(count: int, weight: float) -> void:
-	%Weight.editable = count > 0
+## Shows the size of the selection, how much of it is rigid and its average
+## weight.
+func show_selection(count: int, rigid_count: int, weight: float) -> void:
+	%Weight.editable = count > rigid_count
 	%Weight.set_value_no_signal(weight * 100.0)
+	%MakeRigid.disabled = count == 0
+	%Release.disabled = rigid_count == 0
 	%Selection.text = "%d points" % count if count else "Draw around a part"
+	if rigid_count:
+		%Selection.text += ", %d rigid" % rigid_count
 	_show_values()
 
 
@@ -63,7 +74,7 @@ func _show_values() -> void:
 	%BrushSizeValue.text = "%.1f%%" % %BrushSize.value
 	%StrengthValue.text = "%d%%" % %Strength.value
 	%HoverAreaValue.text = str(get_hover_area())
-	%WeightValue.text = "%d%%" % roundi(%Weight.value) if %Weight.editable else ""
+	%WeightValue.text = "%d%%" % roundi(%Weight.value) if not %MakeRigid.disabled else ""
 
 
 func _get_key_name(action: String) -> String:
@@ -98,3 +109,11 @@ func _on_weight_value_changed(_value: float) -> void:
 
 func _on_weight_drag_ended(_changed: bool) -> void:
 	weight_drag_ended.emit()
+
+
+func _on_make_rigid_pressed() -> void:
+	rigid_pressed.emit()
+
+
+func _on_release_pressed() -> void:
+	release_pressed.emit()
