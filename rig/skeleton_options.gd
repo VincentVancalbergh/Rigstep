@@ -13,6 +13,8 @@ const DEFAULT_TAIL_BONES := 4
 
 
 func _ready() -> void:
+	# Ollama does not take questions from web pages.
+	%Suggest.visible = not Browser.is_used()
 	_on_template_selected(%Template.selected)
 
 
@@ -28,8 +30,8 @@ func get_profile() -> SkeletonProfile:
 
 
 ## What finds the joints on the model.
-func create_fit(mesh: MeshPoints) -> RefCounted:
-	return QuadrupedFit.new(mesh) if is_quadruped() else HumanoidFit.new(mesh)
+func create_fit(mesh: MeshPoints, for_quadruped := is_quadruped()) -> RefCounted:
+	return QuadrupedFit.new(mesh) if for_quadruped else HumanoidFit.new(mesh)
 
 
 ## True when the head is where Rigstep would look for the tail.

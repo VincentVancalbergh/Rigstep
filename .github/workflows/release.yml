@@ -23,6 +23,8 @@ jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      count: ${{ steps.changes.outputs.count }}
     steps:
       - name: Check out main with its history
         uses: actions/checkout@v7
@@ -73,7 +75,8 @@ jobs:
           mkdir -p "$templates"
           unzip -q -j templates.tpz -d "$templates" \
             templates/version.txt templates/macos.zip \
-            templates/linux_release.x86_64 'templates/windows_release_x86_64*'
+            templates/linux_release.x86_64 'templates/windows_release_x86_64*' \
+            templates/web_release.zip templates/web_nothreads_release.zip
 
       - name: Import the project
         if: steps.changes.outputs.count != '0'
@@ -95,10 +98,17 @@ jobs:
           sed -i "s|^config/version=.*|config/version=\"$VERSION\"|" project.godot
           grep -qF "config/version=\"$VERSION\"" project.godot
 
-          mkdir -p build/windows build/linux build/macos build/release
+          mkdir -p build/windows build/linux build/macos build/release build/web/basic
+          # Keeps the pictures of one export out of the next.
+          touch build/.gdignore
           godot --headless --path . --export-release Windows
           godot --headless --path . --export-release Linux
           godot --headless --path . --export-release macOS
+          godot --headless --path . --export-release Web
+          godot --headless --path . --export-release "Web Basic"
+          test -s build/web/index.wasm
+          test -s build/web/basic/index.wasm
+          cp LICENSE build/web/LICENSE.txt
 
       - name: Package
         if: steps.changes.outputs.count != '0'
@@ -112,6 +122,12 @@ jobs:
           zip build/macos/Rigstep.zip LICENSE
           unzip -l build/macos/Rigstep.zip | grep -q 'Contents/MacOS/Rigstep'
           mv build/macos/Rigstep.zip "build/release/Rigstep-$VERSION-macos.zip"
+
+      - name: Hand over the browser version
+        if: steps.changes.outputs.count != '0'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/web
 
       - name: Publish the release
         if: steps.changes.outputs.count != '0'
@@ -131,3 +147,20 @@ jobs:
             --target "$(git rev-parse HEAD)" \
             --title "Rigstep $VERSION" \
             --notes-file "$RUNNER_TEMP/notes.md"
+
+  browser:
+    # Needs GitHub Actions as the source, in the Pages settings of the repository.
+    needs: release
+    if: needs.release.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Publish the browser version
+        id: deploy
+        uses: actions/deploy-pages@v5

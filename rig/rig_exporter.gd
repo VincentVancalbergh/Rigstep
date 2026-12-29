@@ -3,18 +3,30 @@ class_name RigExporter
 
 
 static func save(rig: Rig, path: String) -> Error:
-	var scene := _create_scene(rig, path.get_file().get_basename())
 	var document := GLTFDocument.new()
 	var state := GLTFState.new()
+	var scene := create_scene(rig, path.get_file().get_basename())
 	var error := document.append_from_scene(scene, state)
 	if error == OK:
 		error = document.write_to_filesystem(state, path)
+	# The skeleton is only read while writing.
 	scene.free()
 	return error
 
 
-# A clean scene with only a skeleton and its meshes, without the editing handles.
-static func _create_scene(rig: Rig, scene_name: String) -> Node3D:
+## Returns the contents of a GLB file, which are empty when that fails. This can
+## run on a worker thread, with a scene from [method create_scene].
+static func create_file(scene: Node3D) -> PackedByteArray:
+	var document := GLTFDocument.new()
+	var state := GLTFState.new()
+	var data := PackedByteArray()
+	if document.append_from_scene(scene, state) == OK:
+		data = document.generate_buffer(state)
+	return data
+
+
+## A clean scene with only a skeleton and its meshes, without the editing handles.
+static func create_scene(rig: Rig, scene_name: String) -> Node3D:
 	var root := Node3D.new()
 	root.name = scene_name
 	var skeleton := Skeleton3D.new()

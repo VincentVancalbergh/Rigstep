@@ -21,6 +21,8 @@
 [ext_resource type="PackedScene" path="res://commands/ai_access.tscn" id="18"]
 [ext_resource type="PackedScene" path="res://suggest/suggester.tscn" id="19"]
 
+[ext_resource type="Script" path="res://web/browser.gd" id="20"]
+
 [sub_resource type="ProceduralSkyMaterial" id="sky_material"]
 sky_top_color = Color(0.2, 0.22, 0.26, 1)
 sky_horizon_color = Color(0.36, 0.38, 0.42, 1)
@@ -96,6 +98,9 @@ script = ExtResource("17")
 commands = NodePath("../Commands")
 
 [node name="Suggester" parent="." instance=ExtResource("19")]
+
+[node name="Browser" type="Node" parent="."]
+script = ExtResource("20")
 
 [node name="UI" type="CanvasLayer" parent="."]
 
@@ -297,6 +302,14 @@ focus_mode = 0
 flat = true
 text = "AI Access..."
 
+[node name="Blocker" type="Control" parent="UI"]
+unique_name_in_owner = true
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_default_cursor_shape = 4
+
 [node name="ImportDialog" type="FileDialog" parent="UI"]
 unique_name_in_owner = true
 title = "Import a Model"
@@ -336,7 +349,7 @@ server = NodePath("../../CommandServer")
 [connection signal="turned" from="UI/Layout/Middle/JointControls" to="." method="_on_controls_turned"]
 [connection signal="painted" from="Painter" to="." method="_on_painter_painted"]
 [connection signal="finished" from="Skinner" to="." method="_on_skinner_finished"]
-[connection signal="pressed" from="UI/Layout/Toolbar/Buttons/Import" to="UI/ImportDialog" method="popup_centered_ratio"]
+[connection signal="pressed" from="UI/Layout/Toolbar/Buttons/Import" to="." method="_on_import_pressed"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/OpenExample" to="." method="_on_open_example_pressed"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/AddSkeleton" to="UI/SkeletonOptions" method="popup_centered"]
 [connection signal="confirmed" from="UI/SkeletonOptions" to="." method="_on_skeleton_options_confirmed"]
@@ -349,7 +362,9 @@ server = NodePath("../../CommandServer")
 [connection signal="toggled" from="UI/Layout/Toolbar/Buttons/ShowWeights" to="." method="_on_show_weights_toggled"]
 [connection signal="toggled" from="UI/Layout/Toolbar/Buttons/Paint" to="." method="_on_paint_toggled"]
 [connection signal="toggled" from="UI/Layout/Toolbar/Buttons/TestPose" to="." method="_on_test_pose_toggled"]
-[connection signal="pressed" from="UI/Layout/Toolbar/Buttons/Export" to="UI/ExportDialog" method="popup_centered_ratio"]
+[connection signal="pressed" from="UI/Layout/Toolbar/Buttons/Export" to="." method="_on_export_pressed"]
+[connection signal="file_picked" from="Browser" to="." method="_on_browser_file_picked"]
+[connection signal="pick_failed" from="Browser" to="." method="_on_browser_pick_failed"]
 [connection signal="pressed" from="UI/Layout/StatusBar/Row/OpenVr" to="." method="_on_open_vr_pressed"]
 [connection signal="pressed" from="UI/Layout/StatusBar/Row/AiAccess" to="UI/AiAccessDialog" method="popup_centered"]
 [connection signal="command_finished" from="CommandServer" to="." method="_on_command_finished"]

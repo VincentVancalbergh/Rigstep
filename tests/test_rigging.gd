@@ -1027,6 +1027,9 @@ func _check_existing_skeleton(main: Node, folder: String) -> void:
 		joints[rig.get_bone_name(bone)] = rig.joint_positions[bone]
 	var bounds := model.get_bounds()
 	RigExporter.save(rig, path)
+	var scene := RigExporter.create_scene(rig, path.get_file().get_basename())
+	_check(RigExporter.create_file(scene) == FileAccess.get_file_as_bytes(path), "the browser gets the same file")
+	scene.free()
 
 	main.import_model(path)
 	DirAccess.remove_absolute(path)

@@ -49,7 +49,13 @@ func _ready() -> void:
 		get_tree().change_scene_to_file.call_deferred("res://vr/vr_view.tscn")
 		return
 	_update_view()
-	if EXAMPLE_ARGUMENT in OS.get_cmdline_user_args():
+	if Browser.is_used():
+		# A web page cannot start programs, and cannot be reached by others.
+		%OpenVr.hide()
+		%AiAccess.hide()
+		if Browser.has_example_in_address():
+			show_example()
+	elif EXAMPLE_ARGUMENT in OS.get_cmdline_user_args():
 		show_example()
 	elif DisplayServer.get_name() != "headless":
 		$CommandServer.restore()
@@ -83,7 +89,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _is_dragging() -> bool:
-	return _dragging or controls.is_dragging() or painter.is_busy() or chain_drawer.is_busy()
+	return _dragging or %Blocker.visible or controls.is_dragging() or painter.is_busy() or chain_drawer.is_busy()
 
 
 func _get_history() -> UndoRedo:
@@ -128,8 +134,8 @@ func select_bone(bone: int) -> void:
 	_select(rig.get_joint(bone))
 
 
-func import_model(path: String) -> void:
-	if load_model(path) and model.source_rig:
+func import_model(path: String, scene: Node = null) -> void:
+	if load_model(path, scene) and model.source_rig:
 		_ask_about_skeleton()
 
 
@@ -145,11 +151,11 @@ func show_example() -> void:
 
 ## Opens a model without asking anything. Returns false when that fails, and the
 ## status bar then tells why.
-func load_model(path: String) -> bool:
+func load_model(path: String, scene: Node = null) -> bool:
 	if skinner.is_busy():
 		%Status.text = "Wait until the weights are ready before importing another model."
 		return false
-	var error := model.load_file(path)
+	var error := model.show_scene(scene) if scene else model.load_file(path)
 	if error != OK:
 		%Status.text = "Could not import %s: %s." % [path.get_file(), error_string(error)]
 		return false
@@ -165,6 +171,9 @@ func load_model(path: String) -> bool:
 
 # In a window of its own, so the user can look at it while working.
 func _on_open_example_pressed() -> void:
+	if Browser.is_used():
+		Browser.open_example()
+		return
 	var arguments: PackedStringArray = []
 	if DisplayServer.get_screen_count() > 1:
 		arguments = ["--screen", str((get_window().current_screen + 1) % DisplayServer.get_screen_count())]
@@ -174,6 +183,47 @@ func _on_open_example_pressed() -> void:
 	arguments.append_array(["--", EXAMPLE_ARGUMENT])
 	if OS.create_instance(arguments) < 0:
 		%Status.text = "Could not open a second window for the example."
+
+
+func _on_import_pressed() -> void:
+	if Browser.is_used():
+		$Browser.pick_model()
+	else:
+		%ImportDialog.popup_centered_ratio()
+
+
+# Browsers are slow to unpack the pictures of a model.
+func _on_browser_file_picked(path: String) -> void:
+	if skinner.is_busy():
+		import_model(path) # This tells why it cannot be done now.
+		return
+	%Status.text = "Importing %s..." % path.get_file()
+	%Blocker.show()
+	var scene: Node = await _run_in_background(Model.read_file.bind(path))
+	%Blocker.hide()
+	import_model(path, scene)
+
+
+func _on_browser_pick_failed(reason: String) -> void:
+	%Status.text = "Could not import that: %s." % reason
+
+
+func _on_export_pressed() -> void:
+	if not Browser.is_used():
+		%ExportDialog.popup_centered_ratio()
+		return
+	var file_name := model_path.get_file().get_basename() + "_rigged"
+	%Status.text = "Exporting %s.glb..." % file_name
+	%Blocker.show()
+	var scene := RigExporter.create_scene(rig, file_name)
+	var data: PackedByteArray = await _run_in_background(RigExporter.create_file.bind(scene))
+	scene.free()
+	%Blocker.hide()
+	if data.is_empty():
+		%Status.text = "Could not export the model."
+		return
+	Browser.download(data, file_name + ".glb")
+	%Status.text = "Exported %s.glb. Your browser puts it with your downloads." % file_name
 
 
 func _on_open_vr_pressed() -> void:
@@ -418,18 +468,20 @@ func add_skeleton() -> String:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var note := ""
-	var fit := options.create_fit(model.get_points())
-	var turn: float = fit.find_turn()
+	%Blocker.show()
+	var fit: RefCounted = await _run_in_background(options.create_fit.bind(model.get_points(), options.is_quadruped()))
+	var turn: float = await _run_in_background(fit.find_turn)
 	if options.is_reversed():
 		turn += PI
 	if absf(sin(turn / 2.0)) > 0.01:
 		model.turn(turn)
 		_focus()
 		note = "Rigstep turned the model to face forward. "
-		fit = options.create_fit(model.get_points())
+		fit = await _run_in_background(options.create_fit.bind(model.get_points(), options.is_quadruped()))
 	_fit = fit as HumanoidFit
 	var profile := options.get_profile()
-	var positions: PackedVector3Array = fit.get_positions(profile)
+	var positions: PackedVector3Array = await _run_in_background(fit.get_positions.bind(profile))
+	%Blocker.hide()
 	if positions.is_empty():
 		note += "Rigstep could not find the arms and legs, so the skeleton only has the right height. "
 	rig.create(model.get_bounds(), profile, positions)
@@ -437,6 +489,16 @@ func add_skeleton() -> String:
 	_update_view()
 	%Status.text = note + "Drag the joints onto the model. Hold Shift to leave the child joints where they are."
 	return note
+
+
+# Runs a slow action that does not touch the scene, while the screen goes on.
+func _run_in_background(action: Callable) -> Variant:
+	var result := []
+	var task := WorkerThreadPool.add_task(func() -> void: result.append(action.call()))
+	while not WorkerThreadPool.is_task_completed(task):
+		await get_tree().process_frame
+	WorkerThreadPool.wait_for_task_completion(task)
+	return result[0]
 
 
 func _fill_bone_tree() -> void:

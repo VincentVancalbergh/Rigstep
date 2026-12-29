@@ -80,7 +80,7 @@ func _show_values() -> void:
 func _get_key_name(action: String) -> String:
 	var key: InputEventKey = InputMap.action_get_events(action)[0]
 	var label := key.physical_keycode
-	if DisplayServer.get_name() != "headless":
+	if DisplayServer.get_name() not in ["headless", "web"]:
 		label = DisplayServer.keyboard_get_label_from_physical(label)
 	# Godot writes out the names of symbols, such as BracketLeft.
 	return String.chr(label) if label < 256 else OS.get_keycode_string(label)

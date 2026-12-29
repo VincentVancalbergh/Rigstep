@@ -17,7 +17,7 @@ Rigstep is a standalone app. It is also the rigging step of [Brikstep](https://g
 
 ## Target platform
 
-A desktop app for Windows, macOS and Linux, built with [Godot 4](https://godotengine.org). Godot provides the 3D viewport, skeletons and skinned meshes, glTF import and export while the app runs, and physics for test poses.
+A desktop app for Windows, macOS and Linux that also runs in a [browser](#browser-version), built with [Godot 4](https://godotengine.org). Godot provides the 3D viewport, skeletons and skinned meshes, glTF import and export while the app runs, and physics for test poses.
 
 ## Workflow
 
@@ -146,6 +146,17 @@ An AI app such as Claude, Codex or ChatGPT can help with the model that is open 
 - ChatGPT in a browser cannot reach Rigstep. The ChatGPT desktop app can, and shares its settings with Codex.
 - Pictures of the model go to the company behind the AI app.
 
+## Browser version
+
+The same app also runs in a browser, without installing anything: <https://vincentvancalbergh.github.io/Rigstep/>. A web page needs no code signing, so there are no warnings about an unknown publisher.
+
+- Models stay on the computer of the user. **Import** opens the file window of the browser, and **Export** puts a GLB file with the downloads. For a glTF file with separate files, pick all of them together.
+- Reading, fitting, computing weights and exporting run in the background, on all processor cores. Browsers only allow that with a service worker, so the page loads itself again on the first visit. Where that fails, such as in some private windows, a basic version opens instead. It can do the same, but stands still while it computes.
+- On the first visit, the browser prepares the graphics card when it shows a new kind of material. That can take a few seconds.
+- A new version loads by itself at the next visit.
+- Left out: AI Access, Suggest and VR, because a web page cannot start programs or be reached by them.
+- Tested in Edge and Chrome on Windows. Firefox, Safari, macOS and Linux are not tested yet.
+
 ## VR
 
 **Open in VR** in the status bar shows the model in a VR headset, in a second window. For now it is only for looking: it shows the model as it was imported, without its skeleton and weights. Moving joints, test poses and painting in VR are planned.
@@ -201,6 +212,7 @@ This README is the specification. A first slice is built:
 - export to glTF and GLB,
 - access for AI apps, tested with Claude Code,
 - suggestions for the skeleton and loose parts, with a model in Ollama,
+- a browser version,
 - looking at the model in a VR headset, in the room of the user where the headset allows it, not tested with a headset yet.
 
 Everything else is planned.
@@ -219,9 +231,19 @@ godot --headless --path . -s tests/test_commands.gd
 godot --headless --path . -s tests/test_vr.gd
 ```
 
+To try the browser version, export both of its presets and serve the folder:
+
+```
+mkdir -p build/web/basic
+touch build/.gdignore
+godot --headless --path . --export-release Web
+godot --headless --path . --export-release "Web Basic"
+python -m http.server 8000 --bind 127.0.0.1 --directory build/web
+```
+
 ### Releases
 
-Every Sunday morning (05:17 UTC), a [GitHub workflow](.github/workflows/release.yml) checks whether any commit on `main` has changed the source code since the last release. Changes to only documentation, tests or the workflow itself do not count. If there are source changes, the workflow runs the tests, builds Rigstep for Windows, macOS and Linux, and publishes a release with the list of commits. The version is the date, such as `2026.12.27`. The workflow can also be started by hand from the Actions tab.
+Every Sunday morning (05:17 UTC), a [GitHub workflow](.github/workflows/release.yml) checks whether any commit on `main` has changed the source code since the last release. Changes to only documentation, tests or the workflow itself do not count. If there are source changes, the workflow runs the tests, builds Rigstep for Windows, macOS and Linux, publishes a release with the list of commits, and puts the browser version on GitHub Pages. That needs "GitHub Actions" as the source in the Pages settings of the repository. The version is the date, such as `2026.12.27`. The workflow can also be started by hand from the Actions tab.
 
 ## License
 

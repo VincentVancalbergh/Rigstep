@@ -21,12 +21,20 @@ var _points: MeshPoints
 
 ## Replaces the current model with a glTF or GLB file.
 func load_file(path: String) -> Error:
+	return show_scene(read_file(path)) if FileAccess.file_exists(path) else ERR_FILE_NOT_FOUND
+
+
+## Reads a glTF or GLB file, for [method show_scene]. This does not touch the
+## scene, so it can run on a worker thread. Returns null when it fails.
+static func read_file(path: String) -> Node:
 	var document := GLTFDocument.new()
 	var state := GLTFState.new()
 	var error := document.append_from_file(path, state)
-	if error != OK:
-		return error
-	var scene := document.generate_scene(state)
+	return document.generate_scene(state) if error == OK else null
+
+
+## Replaces the current model with what was read from a file.
+func show_scene(scene: Node) -> Error:
 	if scene == null:
 		return ERR_FILE_CORRUPT
 	if scene.find_children("*", "MeshInstance3D", true, false).is_empty():

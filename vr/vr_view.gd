@@ -69,7 +69,7 @@ func put_back() -> void:
 ## Shows the room of the user around the model, instead of a floor and a sky.
 func show_room(is_shown: bool) -> void:
 	_shows_room = is_shown
-	var headset := XRServer.find_interface("OpenXR") as OpenXRInterface
+	var headset := XRServer.find_interface("OpenXR")
 	var can_blend := _can_blend(headset)
 	if can_blend:
 		headset.environment_blend_mode = XRInterface.XR_ENV_BLEND_MODE_ALPHA_BLEND if is_shown else XRInterface.XR_ENV_BLEND_MODE_OPAQUE
@@ -84,13 +84,13 @@ func is_showing_room() -> bool:
 	return _shows_room
 
 
-func _can_blend(headset: OpenXRInterface) -> bool:
+func _can_blend(headset: XRInterface) -> bool:
 	return headset != null and headset.is_initialized() and XRInterface.XR_ENV_BLEND_MODE_ALPHA_BLEND in headset.get_supported_environment_blend_modes()
 
 
 # Without a choice of the user, the room is only shown when that needs no
 # settings outside Rigstep.
-func _restore_room(headset: OpenXRInterface) -> void:
+func _restore_room(headset: XRInterface) -> void:
 	var settings := ConfigFile.new()
 	settings.load(SETTINGS)
 	show_room(settings.get_value("view", "room", _can_blend(headset)))
@@ -110,7 +110,7 @@ func _move_window_to_corner() -> void:
 
 
 func _start_headset() -> void:
-	var headset := XRServer.find_interface("OpenXR") as OpenXRInterface
+	var headset := XRServer.find_interface("OpenXR")
 	if headset == null or not headset.is_initialized():
 		_show_message("Rigstep could not find a VR headset.\n\nConnect the headset, start its software on this computer (such as Meta Quest Link or SteamVR), close this window and press Open in VR again.\n\nWith SteamVR, choose it as the OpenXR runtime in the settings of SteamVR first.")
 		return
@@ -120,7 +120,8 @@ func _start_headset() -> void:
 	get_viewport().use_xr = true
 	_restore_room(headset)
 	_move_window_to_corner()
-	headset.instance_exiting.connect(get_tree().quit)
+	# By name, because the browser version of Godot does not know this signal.
+	headset.connect("instance_exiting", get_tree().quit)
 
 
 func _show_message(text: String) -> void:
