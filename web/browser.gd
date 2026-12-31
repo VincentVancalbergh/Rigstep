@@ -13,6 +13,11 @@ const MODEL_TYPES: Array[String] = ["glb", "gltf"]
 # A glTF file can come with files for its shapes and pictures.
 const ACCEPTED := ".glb,.gltf,.bin,.png,.jpg,.jpeg,.webp"
 
+## What the status bar says also goes to the page, for screen readers and tests.
+@export var status: Label
+
+var _canvas: JavaScriptObject
+var _told := ""
 var _folder: DirAccess
 var _model := ""
 var _input: JavaScriptObject
@@ -42,11 +47,19 @@ static func download(data: PackedByteArray, file_name: String) -> void:
 
 
 func _ready() -> void:
+	set_process(is_used())
 	if is_used():
+		_canvas = JavaScriptBridge.get_interface("document").getElementById("canvas")
 		# Without this, the browser keeps an old version until all tabs are closed.
 		JavaScriptBridge.pwa_update_available.connect(_update)
 		if JavaScriptBridge.pwa_needs_update():
 			_update()
+
+
+func _process(_delta: float) -> void:
+	if status.text != _told:
+		_told = status.text
+		_canvas.setAttribute("aria-label", _told)
 
 
 ## Shows the window of the browser to pick files. Call this right after a click,

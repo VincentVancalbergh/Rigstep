@@ -99,8 +99,9 @@ commands = NodePath("../Commands")
 
 [node name="Suggester" parent="." instance=ExtResource("19")]
 
-[node name="Browser" type="Node" parent="."]
+[node name="Browser" type="Node" parent="." node_paths=PackedStringArray("status")]
 script = ExtResource("20")
+status = NodePath("../UI/Layout/StatusBar/Row/Status")
 
 [node name="UI" type="CanvasLayer" parent="."]
 

@@ -241,9 +241,15 @@ godot --headless --path . --export-release "Web Basic"
 python -m http.server 8000 --bind 127.0.0.1 --directory build/web
 ```
 
+After those exports, this test uses the browser version like a user would, in Chrome or Edge. It needs Node.js 22 or later. It clicks at fixed places, so a change to the toolbar also needs a change at the top of the test.
+
+```
+node tests/test_browser.mjs
+```
+
 ### Releases
 
-Every Sunday morning (05:17 UTC), a [GitHub workflow](.github/workflows/release.yml) checks whether any commit on `main` has changed the source code since the last release. Changes to only documentation, tests or the workflow itself do not count. If there are source changes, the workflow runs the tests, builds Rigstep for Windows, macOS and Linux, publishes a release with the list of commits, and puts the browser version on GitHub Pages. That needs "GitHub Actions" as the source in the Pages settings of the repository. The version is the date, such as `2026.12.27`. The workflow can also be started by hand from the Actions tab.
+Every Sunday morning (05:17 UTC), a [GitHub workflow](.github/workflows/release.yml) checks whether any commit on `main` has changed the source code since the last release. Changes to only documentation, tests or the workflow itself do not count. If there are source changes, the workflow runs the tests, builds Rigstep for Windows, macOS and Linux, tests the browser version in Chrome, publishes a release with the list of commits, and puts the browser version on GitHub Pages. That needs "GitHub Actions" as the source in the Pages settings of the repository. The version is the date, such as `2026.12.27`. The workflow can also be started by hand from the Actions tab.
 
 ## License
 
