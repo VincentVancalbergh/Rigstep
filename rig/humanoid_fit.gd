@@ -295,7 +295,9 @@ func _place_body(places: Dictionary, hips: float, shoulders: float) -> void:
 	var head := neck + Vector3(0, minf((top - neck.y) * 0.28, torso * 0.25), torso * 0.03)
 	head.z = _branches.find_middle(head, _height * 0.1)
 	places["Head"] = head
-	places["Jaw"] = Vector3(center, lerpf(head.y, top, 0.1), head.z + torso * 0.08)
+	# The hinge of the jaw is just in front of the ears. A halo or a plume makes
+	# the head look taller, so the torso decides the height.
+	places["Jaw"] = head + Vector3(0, minf((top - head.y) * 0.4, torso * 0.14), torso * 0.01)
 	for side: Array in [["Left", 1.0], ["Right", -1.0]]:
 		var shoulder: Vector3 = places[side[0] + "UpperArm"]
 		places[side[0] + "Shoulder"] = Vector3(lerpf(center, shoulder.x, 0.2), hips + torso * 1.05, places["UpperChest"].z)

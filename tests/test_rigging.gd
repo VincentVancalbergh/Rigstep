@@ -139,6 +139,10 @@ func _check_humanoids(main: Node) -> void:
 			var error := rig.joint_positions[rig.find_bone(pair[1])].distance_to(truth[pair[0]])
 			_check(error < 0.06, "the example: %s is in place (off by %.3f)" % [pair[1], error])
 	_check_rests(rig, "the example")
+	var head_joint := rig.joint_positions[rig.find_bone("Head")]
+	var jaw_joint := rig.joint_positions[rig.find_bone("Jaw")]
+	var eye_joint := rig.joint_positions[rig.find_bone("LeftEye")]
+	_check(jaw_joint.y > head_joint.y and jaw_joint.y < eye_joint.y and jaw_joint.z - head_joint.z < (eye_joint.z - head_joint.z) * 0.25, "the jaw turns near the ears, not in the cheek")
 
 	for pose: Array in [["T-pose", 0.0, 0.0], ["A-pose", 50.0, 90.0], ["hanging arms", 80.0, 180.0]]:
 		_import_person(main, pose[1], pose[2])
