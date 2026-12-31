@@ -3,6 +3,7 @@ extends SceneTree
 ## godot --headless --path . -s tests/test_vr.gd
 
 const MODEL := "res://tests/character.glb"
+const QR_CODE := "9c04583d59a609a1bf44db6e5070b6f70178c00f0da6f5a566bdde1aad8ec0b9"
 
 var _failures := 0
 
@@ -68,7 +69,23 @@ func _initialize() -> void:
 
 	view.show_model("res://no_such_file.glb", 0.0)
 	_check((view.get_node("%Message") as Label).text.contains("Could not open"), "a missing file is reported")
+
+	var copy: VrView = load("res://vr/vr_view.tscn").instantiate()
+	root.add_child(copy)
+	view.show_model(MODEL, PI / 2.0)
+	copy.show_copy(view.model)
+	_check(copy.model.transform.is_equal_approx(view.model.transform) and copy.model.get_bounds().is_equal_approx(view.model.get_bounds()), "a copy of a model stands in the same place")
+	copy.free()
 	view.free()
+
+	# This picture was the same as that of another program for the same text.
+	var code := QrCode.create_image("https://192.168.1.20:47614/abcdef/")
+	_check(code.get_size() == Vector2i(37, 37) and code.get_data().hex_encode().sha256_text() == QR_CODE, "a web address becomes the right QR code")
+	_check(QrCode.create_image("x".repeat(QrCode.MAX_LENGTH + 1)) == null, "a text that does not fit gives no QR code")
+	var longest := "https://192.168.100.200:%d/abcdef/" % HeadsetServer.FIRST_PORT
+	_check(longest.length() <= QrCode.MAX_LENGTH, "every address of the web server fits")
+	_check(HeadsetServer.find_addresses().size() == 0 or HeadsetServer.find_addresses()[0].get_slice_count(".") == 4, "the address of this computer can be typed")
+	_check(Model.read_as_glb(MODEL) == FileAccess.get_file_as_bytes(MODEL), "a headset gets a GLB file as it is")
 	print("FAILED: %d" % _failures if _failures else "All tests passed.")
 	quit(1 if _failures else 0)
 

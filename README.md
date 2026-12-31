@@ -20,7 +20,7 @@ This README describes what Rigstep does now. What is still to come is under [Pla
 ## Get Rigstep
 
 - **In the browser:** <https://vincentvancalbergh.github.io/Rigstep/>, without installing anything.
-- **As an app** for Windows, macOS and Linux, from the [latest release](https://github.com/VincentVancalbergh/Rigstep/releases/latest). The builds are not signed by a known publisher, so Windows and macOS warn when you first open the app. AI Access, Suggest and VR only work in the app.
+- **As an app** for Windows, macOS and Linux, from the [latest release](https://github.com/VincentVancalbergh/Rigstep/releases/latest). The builds are not signed by a known publisher, so Windows and macOS warn when you first open the app. AI Access, Suggest and the room of the user in VR only work in the app.
 
 Both are the same project, built with [Godot 4](https://godotengine.org).
 
@@ -138,22 +138,29 @@ The same app also runs [in a browser](https://vincentvancalbergh.github.io/Rigst
 - Reading, fitting, computing weights and exporting run in the background, on all processor cores. Browsers only allow that with a service worker, so the page loads itself again on the first visit. Where that fails, such as in some private windows, a basic version opens instead. It can do the same, but stands still while it computes.
 - On the first visit, the browser prepares the graphics card when it shows a new kind of material. That can take a few seconds.
 - A new version loads by itself at the next visit.
-- Left out: AI Access, Suggest and VR, because a web page cannot start programs or be reached by them.
+- Left out: AI Access and Suggest, because a web page cannot start programs or be reached by them. [VR](#vr) works in the browser of a headset, but does not show the room of the user.
 - Tested in Edge and Chrome on Windows. The weekly job tests it in Chrome on Linux. Firefox, Safari and macOS are not tested yet.
 
 ## VR
 
-**Open in VR** in the status bar shows the model in a VR headset, in a second window. For now it is only for looking: it shows the model as it was imported, without its skeleton and weights.
+**Open in VR** in the status bar shows the model in a VR headset. For now it is only for looking: it shows the model as it was imported, without its skeleton and weights.
 
 - The model stands on the floor in front of the user, at the size it has in the file. Models smaller than 30 cm or taller than 4 m start at the height of a person.
 - Hold the grip button of one controller to move and turn the model, or both to make it larger or smaller. A or X puts it back. B or Y hides or shows the help text.
-- Pressing a thumbstick shows the room of the user around the model, so the monitor and the desk stay in sight. Rigstep remembers the choice.
-  - When the headset software can blend the picture with its cameras, this needs nothing else.
-  - Otherwise the background becomes pure green (`#00FF00`), for software that can replace a color with the cameras. SteamVR 2.19 does this for a Quest that is connected with Steam Link, for now only with the beta version of the Steam Link app. Choose Translucent Pass-Through as the Room View Style, and give Rigstep the Key Mode "Key Content" with green as the Key Color. Parts of the model that are pure green become transparent too.
-  - Meta Quest Link only offers its cameras to developer accounts and needs an extra plugin for Godot, so there the background stays green.
-- The second window moves to the corner of the screen once the headset is found, so the normal window stays usable.
-- Rigstep uses [OpenXR](https://www.khronos.org/openxr/), which both Meta Quest Link and SteamVR support. The headset has to be connected before the button is pressed. Rigstep itself never looks for a headset, only the second window does.
-- Not tested with a headset yet.
+- Not tested with a real headset yet. The tests imitate one for the browser.
+
+**In the browser version**, the button only shows in a browser that can show VR, such as that of a Meta Quest. It never shows the room of the user.
+
+**In the desktop app**, there are two ways. Both can show the room of the user around the model, so the monitor and the desk stay in sight. That is optional, and pressing a thumbstick changes it.
+
+- **Through this computer:** for a headset that is connected with SteamVR or Meta Quest Link. The computer does the drawing, so it suits heavy models. The model opens in a second window, which moves to the corner of the screen once the headset is found.
+  - Rigstep uses [OpenXR](https://www.khronos.org/openxr/), which both support. The headset has to be connected before the button is pressed. Rigstep itself never looks for a headset, only the second window does.
+  - **Show my room around the model** makes the background pure green (`#00FF00`), for software that can replace a color with the cameras. SteamVR 2.19 does this for a Quest that is connected with Steam Link, for now only with the beta version of the Steam Link app. Choose Translucent Pass-Through as the Room View Style, and give Rigstep the Key Mode "Key Content" with green as the Key Color. Parts of the model that are pure green become transparent too.
+  - When the headset software can blend the picture with its cameras, the room needs no settings. Meta Quest Link only offers that to developer accounts and needs an extra plugin for Godot, so there the background stays green.
+- **In the browser of the headset:** without a cable or other software. Rigstep starts a small web server and shows its address, also as a QR code. The page gets the model from the computer and shows it with [WebXR](https://immersiveweb.dev), in the room of the user or in VR.
+  - The headset has to be in the same network. The headset does the drawing, so heavy models can be slow.
+  - Browsers only allow VR on secure pages. Rigstep makes its own certificate for that, which browsers do not know, so they warn the first time. Windows can ask whether Rigstep may use the network: private networks are enough.
+  - The server only runs while its window is open. It offers that one model and the page, at an address with a part that nobody can guess. The model does not leave the network.
 
 ## Suggest
 
@@ -226,7 +233,13 @@ godot --headless --path . --export-release "Web Basic"
 python -m http.server 8000 --bind 127.0.0.1 --directory build/web
 ```
 
-After those exports, this test uses the browser version like a user would, in Chrome or Edge. It needs Node.js 22 or later. It clicks at fixed places, so a change to the toolbar also needs a change at the top of the test.
+The desktop app can only offer the page for a headset after the basic version is packed:
+
+```
+godot --headless --path . -s web/pack_headset_page.gd
+```
+
+After those exports, this test uses the browser version like a user would, in Chrome or Edge. It also tests VR with an imitation of a headset. It needs Node.js 22 or later, that packed page, and Godot as `godot` or in the environment variable `GODOT`. It clicks at fixed places, so a change to the toolbar also needs a change at the top of the test.
 
 ```
 node tests/test_browser.mjs

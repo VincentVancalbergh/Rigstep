@@ -4,3 +4,6 @@
 
 # Exported builds
 /build/
+
+# Packed by web/pack_headset_page.gd
+/web/headset_page.zip

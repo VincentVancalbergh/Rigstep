@@ -2,7 +2,8 @@
 // node tests/test_browser.mjs
 //
 // Export both browser presets first. The path of the browser can be given in the
-// environment variable CHROME. Pictures of a failure go to build/browser_test.
+// environment variable CHROME, and that of Godot in GODOT. Pictures of a failure
+// go to build/browser_test. Add "versions" or "vr" to run only that part. VR is tested with an imitation of a headset.
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -12,6 +13,7 @@ import path from 'node:path';
 
 const PROJECT = path.resolve(import.meta.dirname, '..');
 const SITE = path.join(PROJECT, 'build/web');
+const HEADSET = fs.readFileSync(path.join(PROJECT, 'tests/fake_headset.js'), 'utf8');
 const PICTURES = path.join(PROJECT, 'build/browser_test');
 const MODEL = path.join(PROJECT, 'tests/character.glb');
 const RIGGED_MODEL = path.join(PROJECT, 'example/character.glb');
@@ -21,7 +23,9 @@ const FOLDER = '/Rigstep/';
 const PATIENCE = 120_000;
 // The middle of the buttons in the toolbar. Godot draws them itself, so the page
 // does not know where they are. Change these when the toolbar changes.
-const BUTTONS = { import: [33, 15], addSkeleton: [262, 15], computeWeights: [787, 15], export: [1225, 15] };
+const BUTTONS = { import: [33, 15], addSkeleton: [262, 15], computeWeights: [787, 15], export: [1225, 15], openVr: [1227, 704] };
+// The buttons on the page for the headset.
+const PAGE_BUTTONS = { showInRoom: [640, 395], showInVr: [640, 523] };
 const BROWSERS = [
 	process.env.CHROME,
 	'/usr/bin/google-chrome',
@@ -83,7 +87,7 @@ class Page {
 		}
 		page.process = spawn(program, [
 			'--headless=new', '--remote-debugging-port=0', `--user-data-dir=${path.join(page.folder, 'profile')}`,
-			'--no-first-run', '--enable-unsafe-swiftshader', '--window-size=1280,800', 'about:blank',
+			'--no-first-run', '--ignore-certificate-errors', '--enable-unsafe-swiftshader', '--window-size=1280,800', 'about:blank',
 		], { stdio: 'ignore' });
 		page.exit = new Promise((resolve) => page.process.once('exit', resolve));
 		const portFile = path.join(page.folder, 'profile/DevToolsActivePort');
@@ -135,7 +139,7 @@ class Page {
 	}
 
 	async evaluate(expression) {
-		return (await this.send('Runtime.evaluate', { expression, returnByValue: true })).result.value;
+		return (await this.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
 	}
 
 	getStatus() {
@@ -190,6 +194,17 @@ class Page {
 		return data;
 	}
 
+	// A page that is not drawn has only one color.
+	async countColors() {
+		const { data } = await this.send('Page.captureScreenshot');
+		return this.evaluate(`(async () => {
+			const image = await createImageBitmap(await (await fetch('data:image/png;base64,${data}')).blob());
+			const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+			context.drawImage(image, 0, 0);
+			return new Set(new Uint32Array(context.getImageData(0, 0, image.width, image.height).data.buffer)).size;
+		})()`);
+	}
+
 	async takePicture(name) {
 		const { data } = await this.send('Page.captureScreenshot');
 		fs.mkdirSync(PICTURES, { recursive: true });
@@ -215,6 +230,19 @@ function checkFile(data, what, bones, images) {
 	const parts = json.meshes.flatMap((mesh) => mesh.primitives);
 	check(parts.length > 0 && parts.every(({ attributes }) => 'JOINTS_0' in attributes && 'WEIGHTS_0' in attributes), `${what}: it has weights`);
 	check((json.images?.length ?? 0) === images, `${what}: it has ${images} pictures`);
+}
+
+function checkErrors(page, what) {
+	// Godot sends its warnings as errors, in two parts.
+	const errors = page.messages.filter((message, i, all) => message.startsWith('error') && !message.includes('WARNING:') && !all[i - 1]?.includes('WARNING:'));
+	check(errors.length === 0, `${what}: there are no errors`);
+	errors.slice(0, 10).forEach((message) => console.log(`      ${message}`));
+}
+
+async function fail(page, what, error) {
+	check(false, `${what}: ${error.message}`);
+	page.messages.slice(-10).forEach((message) => console.log(`      ${message}`));
+	await page.takePicture(what.replaceAll(' ', '_')).catch(() => {});
 }
 
 async function checkVersion(address, isBasic) {
@@ -246,14 +274,99 @@ async function checkVersion(address, isBasic) {
 		await page.waitForStatus('Using the skeleton of the model');
 		checkFile(await page.export('character_rigged.glb'), `${what}, a finished model`, RIGGED_BONES, RIGGED_IMAGES);
 
-		const errors = page.messages.filter((message) => message.startsWith('error'));
-		check(errors.length === 0, `${what}: there are no errors`);
-		errors.slice(0, 10).forEach((message) => console.log(`      ${message}`));
+		checkErrors(page, what);
 	} catch (error) {
-		check(false, `${what}: ${error.message}`);
-		page.messages.slice(-10).forEach((message) => console.log(`      ${message}`));
-		await page.takePicture(isBasic ? 'basic' : 'normal').catch(() => {});
+		await fail(page, what, error);
 	} finally {
+		await page.close();
+	}
+}
+
+// What both eyes of the imitated headset see.
+async function look(page, what, showsRoom) {
+	const eyes = await page.evaluate('fakeHeadset.look()');
+	fs.mkdirSync(PICTURES, { recursive: true });
+	fs.writeFileSync(path.join(PICTURES, `${what.replaceAll(/[^a-z]+/g, '_')}.png`), Buffer.from(eyes.picture.split(',')[1], 'base64'));
+	check(eyes.colors.every((count) => count > 50), `${what}: both eyes see the model`);
+	check(eyes.difference > 100, `${what}: with depth`);
+	check(eyes.corners.every((alpha) => (alpha === 0) === showsRoom), `${what}: ${showsRoom ? 'the room is around it' : 'the room is hidden'}`);
+	return eyes;
+}
+
+// VR in the normal page, which never shows the room.
+async function checkVr(address) {
+	const what = 'vr in the browser version';
+	const page = await Page.open();
+	try {
+		await page.send('Page.addScriptToEvaluateOnNewDocument', { source: HEADSET });
+		await page.send('Page.navigate', { url: address });
+		await page.waitForStatus('Import a glTF or GLB model');
+		await page.import(MODEL);
+		await page.click(BUTTONS.openVr);
+		await waitFor('the headset', () => page.evaluate('fakeHeadset.mode'));
+		check(await page.evaluate('fakeHeadset.mode') === 'immersive-vr', `${what}: it starts`);
+		await sleep(1500);
+		const before = await look(page, what, false);
+		await page.evaluate('fakeHeadset.press(1, 1, true)');
+		await sleep(500);
+		await page.evaluate('fakeHeadset.move(1, 0.4, 0.3, 0)');
+		await sleep(500);
+		const after = await page.evaluate('fakeHeadset.look()');
+		check(before.hash !== after.hash, `${what}: a controller moves the model`);
+		await page.evaluate('fakeHeadset.stop()');
+		await page.waitForStatus('Welcome back from VR');
+		await sleep(500);
+		check(await page.countColors() > 100, `${what}: the page is visible again afterwards`);
+		await page.click(BUTTONS.addSkeleton);
+		await page.accept();
+		await page.waitForStatus('Drag the joints onto the model');
+		checkErrors(page, what);
+	} catch (error) {
+		await fail(page, what, error);
+	} finally {
+		await page.close();
+	}
+}
+
+// The page that the desktop app offers to a headset.
+async function checkHeadsetPage() {
+	const what = 'page for the headset';
+	const godot = spawn(process.env.GODOT ?? 'godot', ['--headless', '--path', PROJECT, '-s', 'tests/serve_headset.gd']);
+	let output = '';
+	godot.stdout.on('data', (data) => {
+		output += data;
+	});
+	godot.on('error', (error) => {
+		output += `ERROR ${error.message}`;
+	});
+	const page = await Page.open();
+	try {
+		await page.send('Page.addScriptToEvaluateOnNewDocument', { source: HEADSET });
+		const url = await waitFor('the web server', () => {
+			if (output.includes('ERROR')) {
+				throw new Error(output);
+			}
+			return output.match(/https:\S+/)?.[0];
+		});
+		const wrong = await page.send('Page.navigate', { url: url.replace(/[a-z]+\/$/, 'wrong/') });
+		check(wrong.errorText !== undefined, `${what}: a wrong address gives nothing`);
+		await page.send('Page.navigate', { url });
+		await waitFor('the model', () => output.includes('model sent'));
+		await sleep(4000);
+		for (const [button, mode, showsRoom] of [['showInRoom', 'immersive-ar', true], ['showInVr', 'immersive-vr', false]]) {
+			await page.click(PAGE_BUTTONS[button]);
+			await waitFor(mode, async () => await page.evaluate('fakeHeadset.mode') === mode);
+			await sleep(1500);
+			await look(page, `${what}, ${mode}`, showsRoom);
+			await page.evaluate('fakeHeadset.stop()');
+			await sleep(1500);
+			check(await page.countColors() > 5, `${what}, ${mode}: the page is visible again afterwards`);
+		}
+		checkErrors(page, what);
+	} catch (error) {
+		await fail(page, what, error);
+	} finally {
+		godot.kill();
 		await page.close();
 	}
 }
@@ -269,7 +382,13 @@ const RIGGED_IMAGES = rigged.images.length;
 
 const server = await serve();
 const address = `http://127.0.0.1:${server.address().port}${FOLDER}`;
-await Promise.all([checkVersion(address, false), checkVersion(address, true)]);
+const isWanted = (name) => process.argv.length < 3 || process.argv.includes(name);
+if (isWanted('versions')) {
+	await Promise.all([checkVersion(address, false), checkVersion(address, true)]);
+}
+if (isWanted('vr')) {
+	await Promise.all([checkVr(address), checkHeadsetPage()]);
+}
 server.closeAllConnections();
 server.close();
 console.log(failures ? `FAILED: ${failures}` : 'All tests passed.');

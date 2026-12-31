@@ -39,7 +39,7 @@ static func open_example() -> void:
 
 
 static func has_example_in_address() -> bool:
-	return JavaScriptBridge.eval("new URLSearchParams(location.search).has('example')") == true
+	return bool(JavaScriptBridge.eval("new URLSearchParams(location.search).has('example')"))
 
 
 static func download(data: PackedByteArray, file_name: String) -> void:

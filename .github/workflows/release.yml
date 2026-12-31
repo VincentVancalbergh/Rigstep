@@ -101,11 +101,14 @@ jobs:
           mkdir -p build/windows build/linux build/macos build/release build/web/basic
           # Keeps the pictures of one export out of the next.
           touch build/.gdignore
+          godot --headless --path . --export-release Web
+          godot --headless --path . --export-release "Web Basic"
+          # The desktop apps offer the basic version to VR headsets.
+          godot --headless --path . -s web/pack_headset_page.gd
+          test -s web/headset_page.zip
           godot --headless --path . --export-release Windows
           godot --headless --path . --export-release Linux
           godot --headless --path . --export-release macOS
-          godot --headless --path . --export-release Web
-          godot --headless --path . --export-release "Web Basic"
           test -s build/web/index.wasm
           test -s build/web/basic/index.wasm
           cp LICENSE build/web/LICENSE.txt

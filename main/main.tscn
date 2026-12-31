@@ -22,6 +22,7 @@
 [ext_resource type="PackedScene" path="res://suggest/suggester.tscn" id="19"]
 
 [ext_resource type="Script" path="res://web/browser.gd" id="20"]
+[ext_resource type="PackedScene" path="res://vr/vr_dialog.tscn" id="21"]
 
 [sub_resource type="ProceduralSkyMaterial" id="sky_material"]
 sky_top_color = Color(0.2, 0.22, 0.26, 1)
@@ -289,7 +290,7 @@ text_overrun_behavior = 3
 [node name="OpenVr" type="Button" parent="UI/Layout/StatusBar/Row"]
 unique_name_in_owner = true
 layout_mode = 2
-tooltip_text = "Look at the model in a VR headset, at its real size. This opens a second window."
+tooltip_text = "Look at the model in a VR headset, at its real size."
 focus_mode = 0
 disabled = true
 flat = true
@@ -337,6 +338,10 @@ cancel_button_text = "Start Without"
 unique_name_in_owner = true
 visible = false
 
+[node name="VrDialog" parent="UI" instance=ExtResource("21")]
+unique_name_in_owner = true
+visible = false
+
 [node name="AiAccessDialog" parent="UI" node_paths=PackedStringArray("server") instance=ExtResource("18")]
 unique_name_in_owner = true
 visible = false
@@ -368,6 +373,7 @@ server = NodePath("../../CommandServer")
 [connection signal="pick_failed" from="Browser" to="." method="_on_browser_pick_failed"]
 [connection signal="pressed" from="UI/Layout/StatusBar/Row/OpenVr" to="." method="_on_open_vr_pressed"]
 [connection signal="pressed" from="UI/Layout/StatusBar/Row/AiAccess" to="UI/AiAccessDialog" method="popup_centered"]
+[connection signal="opened" from="UI/VrDialog" to="." method="_on_vr_dialog_opened"]
 [connection signal="command_finished" from="CommandServer" to="." method="_on_command_finished"]
 [connection signal="running_changed" from="CommandServer" to="." method="_on_ai_access_changed"]
 [connection signal="drawn" from="ChainDrawer" to="." method="_on_chain_drawer_drawn"]

@@ -33,6 +33,35 @@ static func read_file(path: String) -> Node:
 	return document.generate_scene(state) if error == OK else null
 
 
+## The same for a GLB file in memory.
+static func read_buffer(data: PackedByteArray) -> Node:
+	var document := GLTFDocument.new()
+	var state := GLTFState.new()
+	var error := document.append_from_buffer(data, "", state)
+	return document.generate_scene(state) if error == OK else null
+
+
+## Returns the content of a file as GLB, with all files that belong to it. It is
+## empty when that fails.
+static func read_as_glb(path: String) -> PackedByteArray:
+	if path.get_extension().to_lower() == "glb":
+		return FileAccess.get_file_as_bytes(path)
+	var document := GLTFDocument.new()
+	var state := GLTFState.new()
+	var error := document.append_from_file(path, state)
+	return document.generate_buffer(state) if error == OK else PackedByteArray()
+
+
+## Replaces the current model with the same as another, only to look at.
+func show_copy(other: Model) -> void:
+	clear()
+	angle = other.angle
+	for source in other.get_meshes():
+		var copy := source.duplicate() as MeshInstance3D
+		add_child(copy)
+		_meshes.append(copy)
+
+
 ## Replaces the current model with what was read from a file.
 func show_scene(scene: Node) -> Error:
 	if scene == null:

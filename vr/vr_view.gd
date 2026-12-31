@@ -2,8 +2,8 @@ class_name VrView
 extends Node3D
 ## Shows a model in a VR headset, at its real size.
 ##
-## This runs in a copy of the app of its own, because Godot can only turn VR on
-## while it starts.
+## On a computer this runs in a copy of the app of its own, because Godot can
+## only turn OpenXR on while it starts. In a web page it is part of [WebVr].
 
 ## Starts this view instead of the normal window. The path of the model and the
 ## angle around Y in radians follow it.
@@ -15,6 +15,7 @@ const PLACE := Vector3(0, 0, -1.5)
 const MIN_HEIGHT := 0.3
 const MAX_HEIGHT := 4.0
 const PERSON_HEIGHT := 1.75
+const ROOM_HELP := "Press a stick: show your room or the grid\n"
 ## Behind the model when the room is shown but the headset cannot blend. The
 ## software of the headset can replace this color with its cameras.
 const KEY_COLOR := Color(0, 1, 0)
@@ -36,7 +37,26 @@ static func open(path: String, angle: float) -> bool:
 	return OS.create_instance(["--xr-mode", "on", "--rendering-method", "mobile", "--", ARGUMENT, path, str(angle)]) >= 0
 
 
+## What the user chose last, or null when that never happened.
+static func get_room_choice() -> Variant:
+	var settings := ConfigFile.new()
+	settings.load(SETTINGS)
+	return settings.get_value("view", "room") if settings.has_section_key("view", "room") else null
+
+
+static func save_room_choice(is_shown: bool) -> void:
+	var settings := ConfigFile.new()
+	settings.set_value("view", "room", is_shown)
+	settings.save(SETTINGS)
+
+
+static func _find_headset() -> XRInterface:
+	return XRServer.find_interface("WebXR" if Browser.is_used() else "OpenXR")
+
+
 func _ready() -> void:
+	if Browser.is_used():
+		return
 	get_window().title = "Rigstep - VR"
 	var arguments := OS.get_cmdline_user_args()
 	var first := arguments.find(ARGUMENT) + 1
@@ -52,6 +72,16 @@ func show_model(path: String, angle: float) -> void:
 		_show_message("Could not open %s: %s." % [path.get_file(), error_string(error)])
 		return
 	model.turn(angle)
+	_place()
+
+
+## Shows the same as another model, without reading its file again.
+func show_copy(other: Model) -> void:
+	model.show_copy(other)
+	_place()
+
+
+func _place() -> void:
 	var bounds := model.get_bounds()
 	var size := bounds.size.y
 	var is_real := size >= MIN_HEIGHT and size <= MAX_HEIGHT
@@ -69,7 +99,7 @@ func put_back() -> void:
 ## Shows the room of the user around the model, instead of a floor and a sky.
 func show_room(is_shown: bool) -> void:
 	_shows_room = is_shown
-	var headset := XRServer.find_interface("OpenXR")
+	var headset := _find_headset()
 	var can_blend := _can_blend(headset)
 	if can_blend:
 		headset.environment_blend_mode = XRInterface.XR_ENV_BLEND_MODE_ALPHA_BLEND if is_shown else XRInterface.XR_ENV_BLEND_MODE_OPAQUE
@@ -91,15 +121,8 @@ func _can_blend(headset: XRInterface) -> bool:
 # Without a choice of the user, the room is only shown when that needs no
 # settings outside Rigstep.
 func _restore_room(headset: XRInterface) -> void:
-	var settings := ConfigFile.new()
-	settings.load(SETTINGS)
-	show_room(settings.get_value("view", "room", _can_blend(headset)))
-
-
-func _save_room() -> void:
-	var settings := ConfigFile.new()
-	settings.set_value("view", "room", _shows_room)
-	settings.save(SETTINGS)
+	var choice: Variant = get_room_choice()
+	show_room(_can_blend(headset) if choice == null else choice)
 
 
 func _move_window_to_corner() -> void:
@@ -110,7 +133,7 @@ func _move_window_to_corner() -> void:
 
 
 func _start_headset() -> void:
-	var headset := XRServer.find_interface("OpenXR")
+	var headset := _find_headset()
 	if headset == null or not headset.is_initialized():
 		_show_message("Rigstep could not find a VR headset.\n\nConnect the headset, start its software on this computer (such as Meta Quest Link or SteamVR), close this window and press Open in VR again.\n\nWith SteamVR, choose it as the OpenXR runtime in the settings of SteamVR first.")
 		return
@@ -122,6 +145,16 @@ func _start_headset() -> void:
 	_move_window_to_corner()
 	# By name, because the browser version of Godot does not know this signal.
 	headset.connect("instance_exiting", get_tree().quit)
+
+
+## Starts drawing for the headset in a browser.
+func enter_browser() -> void:
+	get_viewport().msaa_3d = Viewport.MSAA_4X
+	get_viewport().use_xr = true
+	$UI.hide()
+	show_room(_can_blend(_find_headset()))
+	if not _shows_room:
+		%Help.text = %Help.text.replace(ROOM_HELP, "")
 
 
 func _show_message(text: String) -> void:
@@ -137,4 +170,7 @@ func _on_hand_button_pressed(button: String) -> void:
 		%Help.visible = not %Help.visible
 	elif button == "primary_click":
 		show_room(not _shows_room)
-		_save_room()
+		save_room_choice(_shows_room)
+	elif button == "thumbstick_click" and _can_blend(_find_headset()):
+		# In a browser, the user chose this kind of VR on the page.
+		show_room(not _shows_room)

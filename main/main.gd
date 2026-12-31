@@ -46,13 +46,14 @@ func _ready() -> void:
 		get_tree().change_scene_to_file.call_deferred("res://commands/mcp_bridge.tscn")
 		return
 	if VrView.ARGUMENT in OS.get_cmdline_user_args():
-		get_tree().change_scene_to_file.call_deferred("res://vr/vr_view.tscn")
+		get_tree().change_scene_to_file.call_deferred("res://vr/headset_page.tscn" if Browser.is_used() else "res://vr/vr_view.tscn")
 		return
 	_update_view()
 	if Browser.is_used():
 		# A web page cannot start programs, and cannot be reached by others.
-		%OpenVr.hide()
 		%AiAccess.hide()
+		%OpenVr.hide()
+		WebVr.ask_browser(WebVr.VR, %OpenVr.show)
 		if Browser.has_example_in_address():
 			show_example()
 	elif EXAMPLE_ARGUMENT in OS.get_cmdline_user_args():
@@ -227,10 +228,30 @@ func _on_export_pressed() -> void:
 
 
 func _on_open_vr_pressed() -> void:
-	if VrView.open(model_path, model.angle):
+	if Browser.is_used():
+		_open_vr_in_browser()
+	else:
+		%VrDialog.offer(model_path, model.angle)
+
+
+func _on_vr_dialog_opened(is_open: bool) -> void:
+	if is_open:
 		%Status.text = "The model opens in a second window for the headset. You can go on here in the meantime."
 	else:
 		%Status.text = "Could not open a second window for VR."
+
+
+func _open_vr_in_browser() -> void:
+	var vr: WebVr = load("res://vr/web_vr.tscn").instantiate()
+	add_child(vr)
+	# Nobody sees the page now, so all power can go to the headset.
+	get_viewport().disable_3d = true
+	$UI.hide()
+	vr.start(model, WebVr.VR)
+	var problem: String = await vr.ended
+	get_viewport().disable_3d = false
+	$UI.show()
+	%Status.text = "VR could not start. " + problem if problem else "Welcome back from VR."
 
 
 func export_model(path: String) -> Error:
