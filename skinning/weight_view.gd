@@ -52,13 +52,14 @@ func show_bone(rig: Rig, weights: PaintedWeights, bone: int) -> void:
 	_marked.clear()
 	for mesh_instance: MeshInstance3D in rig.meshes.get_children():
 		for surface in mesh_instance.mesh.get_surface_count():
-			var colored: ShaderMaterial = null
-			if bone >= 0:
-				colored = material.duplicate()
+			if bone < 0:
+				mesh_instance.set_surface_override_material(surface, Model.find_clay(mesh_instance.mesh, surface))
+			else:
+				var colored: ShaderMaterial = material.duplicate()
 				_materials.append(colored)
 				_values.append(_create_values(_materials.size() - 1))
 				colored.set_shader_parameter("weights", _values[-1].texture)
-			mesh_instance.set_surface_override_material(surface, colored)
+				mesh_instance.set_surface_override_material(surface, colored)
 
 
 ## Shows the weights of some points again, after they changed.

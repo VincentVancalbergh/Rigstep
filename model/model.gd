@@ -7,6 +7,9 @@ extends Node3D
 
 const RAY_LENGTH := 1000.0
 const MAX_HITS := 64
+## Plain white hides the shape, so surfaces without colours look like clay. This
+## is not exported.
+const CLAY: Material = preload("res://model/clay.material.tres")
 
 ## The skeleton that came with the file, or null when it had none.
 var source_rig: SourceRig
@@ -235,9 +238,69 @@ func _copy_mesh(source: MeshInstance3D) -> MeshInstance3D:
 		# The bones bend the mesh even at rest. Keep the shape they give it.
 		copy.mesh = source.bake_mesh_from_current_skeleton_pose()
 		copy.transform = skeleton.global_transform
+	copy.mesh = _add_normals(copy.mesh)
+	for surface in copy.mesh.get_surface_count():
+		copy.set_surface_override_material(surface, find_clay(copy.mesh, surface))
 	add_child(copy)
 	_add_shape(copy)
 	return copy
+
+
+## The clay for a surface that has no colours, or null for its own material.
+static func find_clay(mesh: Mesh, surface: int) -> Material:
+	var material := mesh.surface_get_material(surface) as BaseMaterial3D
+	if material == null:
+		return null if mesh.surface_get_material(surface) else CLAY
+	var is_plain := material.albedo_texture == null and material.emission_texture == null and not material.emission_enabled
+	var is_white := material.albedo_color.get_luminance() > 0.95 and material.albedo_color.a == 1.0
+	return CLAY if is_plain and is_white and not material.vertex_color_use_as_albedo else null
+
+
+# Some files only have points and triangles. Without the directions of the
+# surface, light cannot show any shape. The vertices keep their order, because
+# weights are kept by their number.
+static func _add_normals(mesh: Mesh) -> Mesh:
+	if mesh.get_blend_shape_count() > 0 or range(mesh.get_surface_count()).all(_has_normals.bind(mesh)):
+		return mesh
+	var result := ArrayMesh.new()
+	for surface in mesh.get_surface_count():
+		var arrays := mesh.surface_get_arrays(surface)
+		var flags := 0
+		if arrays[Mesh.ARRAY_WEIGHTS] and arrays[Mesh.ARRAY_WEIGHTS].size() == arrays[Mesh.ARRAY_VERTEX].size() * 8:
+			flags = Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
+		if not _has_normals(surface, mesh):
+			arrays[Mesh.ARRAY_NORMAL] = _find_normals(arrays)
+		result.add_surface_from_arrays(mesh.surface_get_primitive_type(surface), arrays, [], {}, flags)
+		result.surface_set_material(surface, mesh.surface_get_material(surface))
+		result.surface_set_name(surface, mesh.surface_get_name(surface))
+	return result
+
+
+# Points and lines have no surface.
+static func _has_normals(surface: int, mesh: Mesh) -> bool:
+	return mesh.surface_get_primitive_type(surface) != Mesh.PRIMITIVE_TRIANGLES or mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_NORMAL
+
+
+# Vertices at the same place share a normal, so no seams show.
+static func _find_normals(arrays: Array) -> PackedVector3Array:
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var corners: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] else PackedInt32Array(range(vertices.size()))
+	var firsts := {}
+	var same := PackedInt32Array()
+	same.resize(vertices.size())
+	for i in vertices.size():
+		same[i] = firsts.get_or_add(vertices[i], i)
+	var normals := PackedVector3Array()
+	normals.resize(vertices.size())
+	for i in range(0, corners.size() - 2, 3):
+		var a := vertices[corners[i]]
+		# A large triangle counts for more. Godot sees the front clockwise.
+		var normal := (vertices[corners[i + 2]] - a).cross(vertices[corners[i + 1]] - a)
+		for corner in 3:
+			normals[same[corners[i + corner]]] += normal
+	for i in vertices.size():
+		normals[i] = normals[same[i]].normalized() if same[i] == i else normals[same[i]]
+	return normals
 
 
 func _add_shape(mesh_instance: MeshInstance3D) -> void:
