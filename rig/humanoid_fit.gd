@@ -14,6 +14,8 @@ const TAIL_LENGTH := 0.3
 ## A tail is at least this many times longer than it is wide, from its middle to
 ## its surface. Cloth is wider.
 const TAIL_SLENDERNESS := 12.0
+## A thumb reaches no further than this part of the hand.
+const THUMB_REACH := 0.72
 const FINGERS: Array[String] = ["Thumb", "Index", "Middle", "Ring", "Little"]
 const FINGER_JOINTS: Array[String] = ["Proximal", "Intermediate", "Distal"]
 
@@ -353,13 +355,16 @@ func _place_usual_hand(places: Dictionary, side: String, arm: Arm, profile: Skel
 	var along := arm.wrist.direction_to(tip)
 	# The thumb is at the front, whether the arm hangs or points sideways.
 	var front := Vector3.BACK.slide(along).normalized()
-	if arm.branch.fingers:
-		var thumb := arm.branch.fingers[0]
-		for finger in arm.branch.fingers:
-			if finger.start < thumb.start:
-				thumb = finger
-		var offset := (_branches.get_tip(thumb) - arm.wrist).slide(along)
-		if offset.length() > _height * 0.01:
+	var thumb: BodyBranches.Branch = null
+	for finger in arm.branch.fingers:
+		if thumb == null or finger.start < thumb.start:
+			thumb = finger
+	if thumb:
+		var offset := _branches.get_tip(thumb) - arm.wrist
+		# When fingers are stuck together, this can be another finger.
+		var is_thumb := offset.dot(along) < arm.wrist.distance_to(tip) * THUMB_REACH
+		offset = offset.slide(along)
+		if is_thumb and offset.length() > _height * 0.01:
 			front = offset.normalized()
 	var turn := Basis(along * sign_x, front.cross(along * sign_x).normalized(), front)
 	var poses := {}

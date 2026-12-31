@@ -159,10 +159,64 @@ func _check_humanoids(main: Node) -> void:
 		_check(rig.joint_positions[rig.find_bone("LeftToes")].z > foot.z + 0.05, "%s: the toes point forward" % what)
 		_check_rests(rig, what)
 
+	await _check_bare_shell(main)
+
 	# Not a person at all.
 	_import_animal(main, false, 0.0)
 	await _add_skeleton(main)
 	_check(rig.get_bone_count() == 56 and "could not find" in main.get_node("%Status").text, "a model without arms still gets a skeleton")
+
+
+# Some files only have points and triangles, and nothing but a thin wall.
+func _check_bare_shell(main: Node) -> void:
+	var rig: Rig = main.get_node("Rig")
+	var model: Model = main.get_node("Model")
+	_import_person(main, 50.0, 0.0)
+	await _add_skeleton(main)
+	var solid := rig.joint_positions.duplicate()
+	_check(model.get_points().points.size() > 0 and _find_hollow_cells(model) == 0, "the space next to the arms and legs is not a hollow")
+	var inner_wall := [Vector3(0, 1.15, 0), Vector3(0.32, 0.58, 0.18), 0.0, true]
+	_import_person(main, 50.0, 0.0, [inner_wall], true)
+	await _add_skeleton(main)
+	_check(_find_hollow_cells(model) > 100, "the empty space inside the body is found")
+	# Not the fingers, because the hands are only the ends of boxes.
+	var error := 0.0
+	var joints: Array[String] = ["Hips", "Chest", "Neck", "Head", "LeftUpperArm", "LeftLowerArm", "LeftHand", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot"]
+	for bone_name in joints:
+		var bone := rig.find_bone(bone_name)
+		error += rig.joint_positions[bone].distance_to(solid[bone]) / joints.size()
+	_check(error < 0.025, "a hollow model gets the same joints as a solid one (off by %.3f)" % error)
+
+	var torso := model.get_meshes()[0]
+	var arrays := torso.mesh.surface_get_arrays(0)
+	var has_normals: bool = arrays[Mesh.ARRAY_NORMAL] != null
+	_check(has_normals, "missing normals are computed")
+	if has_normals:
+		var center := torso.mesh.get_aabb().get_center()
+		var points_out := true
+		for i in arrays[Mesh.ARRAY_VERTEX].size():
+			if arrays[Mesh.ARRAY_NORMAL][i].dot(arrays[Mesh.ARRAY_VERTEX][i] - center) <= 0.0:
+				points_out = false
+		_check(points_out, "the normals point out of the model")
+	_check(torso.get_surface_override_material(0) == Model.CLAY, "a model without colours looks like clay")
+	main._compute_weights()
+	await main.skinner.finished
+	_check_weights(rig)
+	main.weight_view.show_bone(rig, main.skinner.weights, -1)
+	_check(rig.meshes.get_child(0).get_surface_override_material(0) == Model.CLAY, "it also does with weights")
+	var state := GLTFState.new()
+	var scene := RigExporter.create_scene(rig, "test")
+	GLTFDocument.new().append_from_scene(scene, state)
+	scene.free()
+	_check(state.materials.all(func(material: Material) -> bool: return material.albedo_color != Model.CLAY.albedo_color), "the clay is not exported")
+
+
+func _find_hollow_cells(model: Model) -> int:
+	var points := model.get_points()
+	points.connect_points()
+	var graph := TravelGraph.new()
+	graph.build(points.points, points.triangles, points.neighbours)
+	return graph._hollow.count(1)
 
 
 func _check_chains(main: Node) -> void:
@@ -300,7 +354,7 @@ func _find_nearest(points: PackedVector3Array, place: Vector3) -> int:
 
 
 # A person made of boxes that faces +Z before it is turned.
-func _import_person(main: Node, arm_angle: float, degrees: float, extra := []) -> void:
+func _import_person(main: Node, arm_angle: float, degrees: float, extra := [], is_bare := false) -> void:
 	var parts: Array = [
 		[Vector3(0, 1.15, 0), Vector3(0.34, 0.6, 0.2), 0.0],
 		[Vector3(0, 1.5, 0), Vector3(0.1, 0.2, 0.1), 0.0],
@@ -311,7 +365,7 @@ func _import_person(main: Node, arm_angle: float, degrees: float, extra := []) -
 		parts.append([Vector3(side * 0.12, 0.04, 0.06), Vector3(0.1, 0.08, 0.26), 0.0])
 		var turn := Basis(Vector3.BACK, -side * deg_to_rad(arm_angle))
 		parts.append([Vector3(side * 0.2, 1.4, 0) + turn * Vector3(side * 0.3, 0, 0), Vector3(0.7, 0.08, 0.08), turn])
-	_import_boxes(main, parts + extra, degrees)
+	_import_boxes(main, parts + extra, degrees, is_bare)
 
 
 # An animal made of boxes that faces +Z before it is turned. Its back is at 1.
@@ -333,8 +387,9 @@ func _import_animal(main: Node, is_horse: bool, degrees: float) -> void:
 	_import_boxes(main, parts, degrees)
 
 
-# Every box has a middle, a size, and an angle around X or a rotation.
-func _import_boxes(main: Node, parts: Array, degrees: float) -> void:
+# Every box has a middle, a size, and an angle around X or a rotation. With a
+# fourth value it is inside out. Bare boxes only have points and triangles.
+func _import_boxes(main: Node, parts: Array, degrees: float, is_bare := false) -> void:
 	var scene := Node3D.new()
 	for part: Array in parts:
 		var box := BoxMesh.new()
@@ -344,7 +399,16 @@ func _import_boxes(main: Node, parts: Array, degrees: float) -> void:
 		box.subdivide_depth = 7
 		var mesh_instance := MeshInstance3D.new()
 		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, box.get_mesh_arrays())
+		var arrays := box.get_mesh_arrays()
+		if is_bare:
+			var bare := []
+			bare.resize(Mesh.ARRAY_MAX)
+			bare[Mesh.ARRAY_VERTEX] = arrays[Mesh.ARRAY_VERTEX]
+			bare[Mesh.ARRAY_INDEX] = arrays[Mesh.ARRAY_INDEX]
+			arrays = bare
+		if part.size() > 3:
+			arrays[Mesh.ARRAY_INDEX].reverse()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		mesh_instance.mesh = mesh
 		var place := Transform3D(part[2] if part[2] is Basis else Basis(Vector3.RIGHT, part[2]), part[0])
 		mesh_instance.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(degrees))) * place

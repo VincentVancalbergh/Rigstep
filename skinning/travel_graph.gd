@@ -10,6 +10,10 @@ extends RefCounted
 const RESOLUTION := 100
 ## How far apart, in cells, separate parts can be and still count as attached.
 const BRIDGE_REACH := 3
+## A hollow is at least this wide everywhere around its middle, in cells. The
+## part of its sides that is open is no larger than this.
+const HOLLOW_SIZE := 3
+const HOLLOW_LEAK := 0.1
 
 var cell_size := 0.0
 
@@ -25,6 +29,12 @@ var _columns: Array[Array] = [[], [], []]
 # Per axis: which cells are inside, and which are open to the next cell.
 var _inside: Array[PackedByteArray] = [PackedByteArray(), PackedByteArray(), PackedByteArray()]
 var _open: Array[PackedByteArray] = [PackedByteArray(), PackedByteArray(), PackedByteArray()]
+# Per axis: which cells have a surface on both sides, and which have none
+# between them and the next cell.
+var _between: Array[PackedByteArray] = [PackedByteArray(), PackedByteArray(), PackedByteArray()]
+var _clear: Array[PackedByteArray] = [PackedByteArray(), PackedByteArray(), PackedByteArray()]
+# Which cells are in an empty space inside the model. Empty when it has none.
+var _hollow: PackedByteArray
 # Per axis: what can be seen from the cells, as cell, triangle and position.
 var _seen_cells: Array[PackedInt32Array] = [PackedInt32Array(), PackedInt32Array(), PackedInt32Array()]
 var _seen_triangles: Array[PackedInt32Array] = [PackedInt32Array(), PackedInt32Array(), PackedInt32Array()]
@@ -84,6 +94,9 @@ func build(points: PackedVector3Array, triangles: PackedInt32Array, neighbours: 
 	if triangles.is_empty():
 		return
 	_create_grid()
+	run_parallel(_fill_columns, 3)
+	run_parallel(_look_along_axis, 3)
+	_find_hollows()
 	run_parallel(_scan_axis, 3)
 	_link_cells()
 	_flatten()
@@ -247,11 +260,99 @@ func _create_grid() -> void:
 	_strides = [1, _size.x, _size.x * _size.y]
 
 
+# Looks for the surface along the axis, through every column of cells.
+func _look_along_axis(axis: int) -> void:
+	var u := (axis + 1) % 3
+	var v := (axis + 2) % 3
+	var inside := PackedByteArray()
+	inside.resize(_size.x * _size.y * _size.z)
+	var between := inside.duplicate()
+	var clear := inside.duplicate()
+	for column in _columns[axis].size():
+		var at_u := column % _size[u]
+		var at_v := column / _size[u]
+		var first := at_u * _strides[u] + at_v * _strides[v]
+		var hits := _get_hits(axis, column, _origin[u] + (at_u + 0.5) * cell_size, _origin[v] + (at_v + 0.5) * cell_size)
+		var next := 0
+		var depth := 0
+		for i in _size[axis]:
+			var cell := first + i * _strides[axis]
+			var before := next
+			while next < hits.size() and hits[next].x < _origin[axis] + (i + 0.5) * cell_size:
+				depth += int(hits[next].y)
+				next += 1
+			if next == before and i > 0:
+				clear[cell - _strides[axis]] = 1
+			inside[cell] = int(depth > 0)
+			between[cell] = int(next > 0 and next < hits.size())
+	_inside[axis] = inside
+	_between[axis] = between
+	_clear[axis] = clear
+
+
+# Some models are a thin shell, with nothing inside. They have to move as if they
+# were solid. An empty space counts when the model is all around it, unlike the
+# space below a skirt or next to an arm.
+func _find_hollows() -> void:
+	_hollow = PackedByteArray()
+	var empty := PackedByteArray()
+	empty.resize(_inside[0].size())
+	for cell in empty.size():
+		if _between[0][cell] and _between[1][cell] and _between[2][cell]:
+			empty[cell] = int(_inside[0][cell] + _inside[1][cell] + _inside[2][cell] < 2)
+	var visited := empty.duplicate()
+	visited.fill(0)
+	for first in empty.size():
+		if empty[first] == 0 or visited[first]:
+			continue
+		visited[first] = 1
+		var space := PackedInt32Array([first])
+		var sides := 0
+		var leaks := 0
+		var next := 0
+		while next < space.size():
+			var cell := space[next]
+			next += 1
+			# These cells have a surface on both sides, so none is at the border.
+			for axis in 3:
+				for other: int in [cell - _strides[axis], cell + _strides[axis]]:
+					if _clear[axis][mini(cell, other)] == 0:
+						sides += 1
+					elif empty[other] == 0:
+						sides += 1
+						leaks += 1
+					elif visited[other] == 0:
+						visited[other] = 1
+						space.append(other)
+		if leaks <= sides * HOLLOW_LEAK and _is_wide(space):
+			if _hollow.is_empty():
+				_hollow.resize(empty.size())
+			for cell in space:
+				_hollow[cell] = 1
+
+
+# Whether a cube of cells fits in a space somewhere.
+func _is_wide(space: PackedInt32Array) -> bool:
+	if space.size() < HOLLOW_SIZE ** 3:
+		return false
+	var cells := {}
+	for cell in space:
+		cells[cell] = true
+	for cell in space:
+		var fits := true
+		for i in HOLLOW_SIZE ** 3:
+			if not cells.has(cell + i % HOLLOW_SIZE * _strides[0] + i / HOLLOW_SIZE % HOLLOW_SIZE * _strides[1] + i / (HOLLOW_SIZE * HOLLOW_SIZE) * _strides[2]):
+				fits = false
+				break
+		if fits:
+			return true
+	return false
+
+
 # Follows a line along the axis through every column of cells.
 func _scan_axis(axis: int) -> void:
 	var u := (axis + 1) % 3
 	var v := (axis + 2) % 3
-	_fill_columns(axis)
 	var inside := PackedByteArray()
 	inside.resize(_size.x * _size.y * _size.z)
 	var open := inside.duplicate()
@@ -342,7 +443,30 @@ func _get_hits(axis: int, column: int, line_u: float, line_v: float) -> PackedVe
 		# Front faces are clockwise in Godot.
 		hits.append(Vector3((a[axis] * for_a + b[axis] * for_b + c[axis] * for_c) / area, signf(area), triangle))
 	hits.sort()
+	if _hollow:
+		_skip_hollows(axis, column, hits)
 	return hits
+
+
+# The walls of an empty space inside the model do not lead outside.
+func _skip_hollows(axis: int, column: int, hits: PackedVector3Array) -> void:
+	var u := (axis + 1) % 3
+	var v := (axis + 2) % 3
+	var first := column % _size[u] * _strides[u] + column / _size[u] * _strides[v]
+	var depth := 0
+	for i in hits.size() - 1:
+		depth += int(hits[i].y)
+		if depth > 0:
+			continue
+		var count := 0
+		var hollow := 0
+		for at in range(ceili((hits[i].x - _origin[axis]) / cell_size - 0.5), ceili((hits[i + 1].x - _origin[axis]) / cell_size - 0.5)):
+			count += 1
+			hollow += _hollow[first + at * _strides[axis]]
+		if hollow * 2 > count and hits[i].y < 0.0 and hits[i + 1].y > 0.0:
+			hits[i].y = 0.0
+			hits[i + 1].y = 0.0
+			depth = 1
 
 
 func _link_cells() -> void:
