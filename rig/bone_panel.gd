@@ -14,6 +14,7 @@ var _part := 0
 
 func _ready() -> void:
 	%ChainSettings.visible = false
+	%DrawHint.visible = false
 	%Guide.visible = false
 	# So that keys work for the camera again.
 	for field: LineEdit in [%ChainName, %BoneCount.get_line_edit()]:
@@ -84,6 +85,7 @@ func show_bone(has_skeleton: bool, is_added: bool) -> void:
 
 func _on_add_chain_toggled(enabled: bool) -> void:
 	%ChainSettings.visible = enabled
+	%DrawHint.visible = enabled
 	add_chain_toggled.emit(enabled)
 	if not enabled and is_guiding():
 		_parts = []
