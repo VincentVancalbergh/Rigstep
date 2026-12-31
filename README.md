@@ -9,20 +9,25 @@ Rigging a character means placing a skeleton inside the model and deciding which
 Rigstep does one job, rigging, and does it with controls a gamer already knows:
 
 - Fly through the scene with the right mouse button and WASD (ZQSD on AZERTY), like in Unity, Unreal or Godot.
-- Start from a skeleton that fits the target engine and drag its joints into place, instead of building bones from scratch.
+- Start from a skeleton that is fitted to the model and drag its joints into place, instead of building bones from scratch.
 - Let Rigstep propose the skin weights, then test them by grabbing a limb and pulling it.
 - Fix weights by painting on the model, with the bone you are fixing highlighted.
 
-Rigstep is a standalone app. It is also the rigging step of [Brikstep](https://github.com/VincentVancalbergh/Brikstep), which hands it the 3D models its pipelines generate. Rigstep does not need Brikstep.
+Rigstep is a standalone app. It is also the rigging step of [Brikstep](https://github.com/VincentVancalbergh/Brikstep), which will hand it the 3D models its pipelines generate. Rigstep does not need Brikstep.
 
-## Target platform
+This README describes what Rigstep does now. What is still to come is under [Planned](#planned).
 
-A desktop app for Windows, macOS and Linux that also runs in a [browser](#browser-version), built with [Godot 4](https://godotengine.org). Godot provides the 3D viewport, skeletons and skinned meshes, glTF import and export while the app runs, and physics for test poses.
+## Get Rigstep
+
+- **In the browser:** <https://vincentvancalbergh.github.io/Rigstep/>, without installing anything.
+- **As an app** for Windows, macOS and Linux, from the [latest release](https://github.com/VincentVancalbergh/Rigstep/releases/latest). The builds are not signed by a known publisher, so Windows and macOS warn when you first open the app. AI Access, Suggest and VR only work in the app.
+
+Both are the same project, built with [Godot 4](https://godotengine.org).
 
 ## Workflow
 
 1. **Import** a model (a mesh without a skeleton, or one with a skeleton that needs work).
-2. **Skeleton:** choose a template and fit it to the model.
+2. **Skeleton:** choose a template. Rigstep fits it to the model, and you correct the joints.
 3. **Skinning:** Rigstep proposes weights for every bone.
 4. **Refine:** test poses, adjust joints and paint weights until the model deforms well.
 5. **Export** the rigged model.
@@ -30,20 +35,12 @@ A desktop app for Windows, macOS and Linux that also runs in a [browser](#browse
 ### 1. Import
 
 - glTF and GLB (the main format; it carries mesh, skeleton and weights in one file).
-- OBJ for meshes without a skeleton.
-- FBX, import only. Tested with binary FBX in an exported Windows build of Godot 4.7.2: skeletons, skin weights (up to 8 bones per vertex), blend shapes, embedded textures and animations load at runtime. Text-format (ASCII) FBX, versions older than 7.4, macOS and Linux are not tested yet. Godot marks its FBX classes as experimental, so Rigstep pins the Godot version.
 - When a file already has a skeleton, Rigstep asks whether to use it or to start without one. Using it also keeps its skin weights. These count as painted by hand: they stay the same when a joint moves, until the user computes new weights. Animations in the file are not kept.
-- When a model refers to texture files that are missing, it still loads and Rigstep tells the user which ones are missing.
-
-- **Open Example** shows a finished character in a second window, on another monitor when there is one. Beginners can look there where the joints sit and what every bone moves while they work on their own model.
+- **Open Example** shows a finished character in a second window, on another monitor when there is one, or in a new tab of the browser. Beginners can look there where the joints sit and what every bone moves while they work on their own model.
 
 ### 2. Skeleton
 
-- **Templates:** humanoid, quadruped, bird, and a single chain for tails, tentacles and snakes. Each template is available with the bone names and layout a target engine expects:
-  - Godot (humanoid skeleton profile),
-  - Unity (Humanoid avatar),
-  - Unreal Engine (Mannequin),
-  - Mixamo naming, so Mixamo animations can be retargeted.
+- **Templates:** humanoid and quadruped. The humanoid has the bone names of Godot's humanoid skeleton profile.
 - **Humanoid:** Rigstep follows the arms, legs and fingers of the model from their tips to the body, and puts the joints there as a start. The arms can point sideways, hang down or be bent.
   - The joints of the spine, neck and head follow from the hips and shoulders. Under a skirt or a coat the hips are a guess.
   - Fingers that are apart are found one by one. Otherwise the hand gets fingers of the usual proportions, turned the way the hand points.
@@ -54,7 +51,6 @@ A desktop app for Windows, macOS and Linux that also runs in a [browser](#browse
   - `Nose` marks where the head ends, so the head bone points forward instead of up. Automatic weights leave it alone, like the jaw and the eyes.
   - Rigstep finds the feet, the back, the nose and the tail of the model and puts the joints there as a start.
   - An animal that faces sideways or backwards is turned to face forward (+Z), also in the export. Rigstep takes the larger end for the head. "Head is at the other end" corrects a wrong guess.
-- **Import a skeleton** from another rigged glTF file.
 - **Fitting:** drag joints onto the model. A dropped joint lands inside the mesh, halfway between the front and back surface under the cursor, so it is always roughly in the right place. Turning off Snap to Middle keeps the depth the joint already has, seen from the camera. That way joints such as the eyes can be moved to the front of the model from a side view. Mirroring is on by default: placing the left elbow also places the right one. Child joints move along with their parent; holding Shift leaves them where they are.
 - **Only Selected** hides every joint except the selected one and all joints below it, to work in crowded places such as the hands and the face. The bone list still shows the whole skeleton, to pick another joint.
 - **Add Chain** adds a row of bones to the selected bone, for hair, a beard, a tail, a skirt or a cape. Those usually move with physics in the engine, such as `SpringBoneSimulator3D` in Godot. Wings are animated by hand instead, and are not what this is for.
@@ -63,13 +59,12 @@ A desktop app for Windows, macOS and Linux that also runs in a [browser](#browse
   - With Mirror on, the other side gets the same chain when the model has something there. A chain in the middle of the body becomes straight.
   - Added bones can be renamed and removed. Those of a template or a file cannot, because engines look for their names.
   - Added bones never change how the other bones point, so animations for the standard skeleton keep working.
-- **Editing:** add single bones and re-parent bones; adjust bone roll with a handle instead of typing numbers.
 - **Joint controls:** a panel in the corner of the screen, for small corrections to the selected joint. Three arrows move it along X, Y and Z, and three fields take exact numbers. They never snap to the middle of the model, whatever Snap to Middle says. Mirroring, Shift and undo work as when dragging the joint itself. The panel is seen from the same side as the model.
 - **Bone roll:** the green ring in the joint controls rolls the bone of the selected joint around its own length. A green dot next to the joint itself shows which way the bone faces, and the status bar shows the angle. Rolling moves no joints and keeps the weights. With mirroring on, the bone on the other side rolls the opposite way.
 
 ### 3. Skinning proposal
 
-- Rigstep computes starting weights from the skeleton and the mesh. The first version uses each vertex's distance to the nearest bones, followed by smoothing. The distance is how far it is to travel through the inside of the model and along its surface, not a straight line through the air. That way a hand does not pull at the clothes or wings next to it. A bone that sticks out of the model gets in through its parent bone. Where two parts are really fused together, such as a hand that is one surface with a pocket, the weights can still cross. A later version can add a heat-diffusion method like Blender's automatic weights. Automatic weight values are kept seperate from later hand-painted ones so moving a bone only edits these automatic weights.
+- Rigstep computes starting weights from the skeleton and the mesh. It uses each vertex's distance to the nearest bones, followed by smoothing. The distance is how far it is to travel through the inside of the model and along its surface, not a straight line through the air. That way a hand does not pull at the clothes or wings next to it. A bone that sticks out of the model gets in through its parent bone. Where two parts are really fused together, such as a hand that is one surface with a pocket, the weights can still cross. Automatic weights are kept separate from hand-painted ones, so moving a bone only changes the automatic weights.
 - Models made of several separate parts (body, armour, hair) are handled per part, so a sword does not get weights from the hand's neighbours. A part that no bone runs through, such as a belt or an armour plate, follows what it lies on.
 - What lies behind the joint of a bone counts as further away. So an upper arm does not pull at the ribs through the armpit.
 - Chains lie on top of the other bones. First the body gets its weights as if there were no chains. Then a chain takes over what is past its root and close to it, up to about half its own length. That way hair does not pull at the face. Reach makes that area larger or smaller.
@@ -78,9 +73,9 @@ A desktop app for Windows, macOS and Linux that also runs in a [browser](#browse
 
 ### 4. Refinement
 
-- **Pose test:** grab any bone and drag it to see the mesh deform. A test animation (walk cycle, wave, crouch) plays on the current rig to show problems in motion. Test poses never change the skeleton itself. Three rings in the joint controls turn the selected joint in any direction, also at the end of a chain, such as a fingertip or an eye. Mirroring applies to the rings, not to dragging a joint. Test poses have their own undo history, which is cleared when Test Pose is turned off.
-- **Reposition:** with the reposition you can move a bone without directly moving the mesh, like in Fitting and Editing, but automatic weigths follow the bone. A bone move is detected relative to its previous position. That way, if the skeleton has been posed and the bone then moved, the change applies to the unposed skeleton.
-- **Weight painting:** select a bone, then paint its influence with a brush (add, subtract, smooth) or select an area with a lasso and set its weight with a slider. A heat-map colours the mesh by the selected bone's influence. Painting mirrors to the other side by default. A single paint-stroke must always follow the vertice-connections, this to prevent accidentally painting a distant part of the mesh. The paint tool informs the user of the layout of the mesh area by pre-colouring the "hover area". The hover area is found by taking the vertex the app thinks the mouse is over, then expanding from that following the vertice-connections. The pre-colouring uses a colour not used in the weight painting and fades away for every vertex connection it hops. To account for dense vs low poly meshes, the amount of connections the hover area covers should be configurable in the UI.
+- **Test Pose:** grab any joint and drag it to see the mesh deform. Test poses never change the skeleton itself. Three rings in the joint controls turn the selected joint in any direction, also at the end of a chain, such as a fingertip or an eye. Mirroring applies to the rings, not to dragging a joint. Test poses have their own undo history, which is cleared when Test Pose is turned off.
+- **Moving a joint later:** with Test Pose off, a joint can still be moved without moving the mesh. The automatic weights are then computed again for its new place.
+- **Weight painting:** select a bone, then paint its influence with a brush (add, subtract, smooth) or select an area with a lasso and set its weight with a slider. A heat-map colours the mesh by the selected bone's influence. Painting mirrors to the other side by default. A stroke follows the connections between the vertices, so it never paints a distant part of the mesh by accident. The "hover area" shows how the mesh is connected around the mouse: it starts at the vertex under the mouse and fades away with every connection, in purple, which the weights do not use. A slider sets how many connections it covers, because a dense mesh needs more than a low-poly one.
   - **Paint** in the toolbar turns painting on, also in a test pose, where the model bends along during the stroke. Only the bone being painted shows then. Another bone can be picked in the bone list.
   - The brush size is a part of the height of the model. One stroke never changes a weight by more than the strength, however often it passes the same place.
   - The lasso selects the side of the model that faces the camera. Select Through also selects what lies behind it.
@@ -88,28 +83,19 @@ A desktop app for Windows, macOS and Linux that also runs in a [browser](#browse
   - **Make Rigid** lets the selected part follow only the selected bone, so it moves without bending. Painting and Compute Weights leave a rigid part alone, so the material around it can be smoothed safely. **Release** gives it its automatic weights again. Generated models often have their armor fused with the body, so the plates cannot be recognised as separate pieces.
   - Only the weight of the painted bone is fixed. The other bones share what is left, so they still follow the automatic weights. Weight that is taken from the only bone of a place goes to the nearest bone attached to it.
   - Compute Weights removes the paint, except for rigid parts, and starts over from automatic weights. This can be undone.
-- **Undo** for every step, including weight strokes. Changes to the weights made in a test pose can still be undone after Test Pose is turned off.
+- **Undo** for every change to the skeleton and the weights, including weight strokes. Importing a model and adding a skeleton cannot be undone. Changes to the weights made in a test pose can still be undone after Test Pose is turned off.
 
 ### 5. Export
 
-- glTF or GLB with mesh, skeleton and weights, ready for Godot, Unity, Unreal Engine or Three.js.
+- glTF or GLB with mesh, skeleton and weights. The browser version writes GLB. The exports are tested in Godot, not yet in Unity, Unreal Engine or Three.js.
 - Every bone of the skeleton is exported as a skin joint, including end bones without weights (such as fingertips and the top of the head). Godot 4.7.2's own glTF export writes those end bones as plain nodes, so Rigstep has to correct this to keep the skeleton identical to its template.
-- Rigstep's own project file keeps the source model, template choice and painted weights, so a rig can be reopened and changed.
+- An exported file can be opened again with its skeleton and weights, to change it further.
 
 ## Controls
 
 Rigstep uses the conventions of game editors.
 
-### Remapping and profiles
-
-- **Every control can be remapped** in the settings: keys, mouse buttons, the scroll wheel, modifier keys (Shift, Ctrl, Alt) and gamepad input. No control is hard-coded.
-- **Control profiles:** a profile is a complete set of controls. Users can keep several profiles and switch between them in the settings.
-- **Two profiles are built in:** QWERTY and AZERTY. On first start, Rigstep picks the one that matches the keyboard layout, or QWERTY if it does not recognise the layout.
-- The built-in profiles cannot be changed or deleted. Changing a control in one of them creates a copy, so the defaults are always available.
-- When a new mapping conflicts with an existing one, Rigstep shows the conflict and lets the user choose which one to keep.
-- Hints and tooltips in the app show the controls of the active profile.
-
-### Default controls
+Keys that belong together, such as those to fly, follow their place on the keyboard. So they also work on AZERTY, without a setting.
 
 | Action | QWERTY | AZERTY |
 |---|---|---|
@@ -131,8 +117,6 @@ Rigstep uses the conventions of game editors.
 | Brush size | [ and ] | ^ and $ (the same two keys, right of P) |
 | Undo, redo | Ctrl+Z, Ctrl+Y | Same |
 
-In both profiles, a gamepad can fly the camera too: left stick to move, right stick to look, triggers for down and up.
-
 ## AI Access
 
 An AI app such as Claude, Codex or ChatGPT can help with the model that is open in Rigstep. It is an extra: Rigstep never needs it, and works offline.
@@ -148,18 +132,18 @@ An AI app such as Claude, Codex or ChatGPT can help with the model that is open 
 
 ## Browser version
 
-The same app also runs in a browser, without installing anything: <https://vincentvancalbergh.github.io/Rigstep/>. A web page needs no code signing, so there are no warnings about an unknown publisher.
+The same app also runs [in a browser](https://vincentvancalbergh.github.io/Rigstep/), without installing anything. A web page needs no code signing, so there are no warnings about an unknown publisher.
 
 - Models stay on the computer of the user. **Import** opens the file window of the browser, and **Export** puts a GLB file with the downloads. For a glTF file with separate files, pick all of them together.
 - Reading, fitting, computing weights and exporting run in the background, on all processor cores. Browsers only allow that with a service worker, so the page loads itself again on the first visit. Where that fails, such as in some private windows, a basic version opens instead. It can do the same, but stands still while it computes.
 - On the first visit, the browser prepares the graphics card when it shows a new kind of material. That can take a few seconds.
 - A new version loads by itself at the next visit.
 - Left out: AI Access, Suggest and VR, because a web page cannot start programs or be reached by them.
-- Tested in Edge and Chrome on Windows. Firefox, Safari, macOS and Linux are not tested yet.
+- Tested in Edge and Chrome on Windows. The weekly job tests it in Chrome on Linux. Firefox, Safari and macOS are not tested yet.
 
 ## VR
 
-**Open in VR** in the status bar shows the model in a VR headset, in a second window. For now it is only for looking: it shows the model as it was imported, without its skeleton and weights. Moving joints, test poses and painting in VR are planned.
+**Open in VR** in the status bar shows the model in a VR headset, in a second window. For now it is only for looking: it shows the model as it was imported, without its skeleton and weights.
 
 - The model stands on the floor in front of the user, at the size it has in the file. Models smaller than 30 cm or taller than 4 m start at the height of a person.
 - Hold the grip button of one controller to move and turn the model, or both to make it larger or smaller. A or X puts it back. B or Y hides or shows the help text.
@@ -185,37 +169,38 @@ The same app also runs in a browser, without installing anything: <https://vince
   - A *cape* gets three chains, from the shoulders to the hem. The back of a coat or robe counts as a cape too.
   - Hair is always drawn by hand.
 
-## Using Rigstep from Brikstep
+## Planned
 
-Brikstep starts Rigstep with the model generated by its 3D pipeline and the target engine:
+None of this is built yet.
 
-```
-rigstep --input entity.glb --output entity-rigged.glb --engine godot
-```
+- **Import:**
+  - OBJ for meshes without a skeleton.
+  - FBX, import only. Tested with binary FBX in an exported Windows build of Godot 4.7.2: skeletons, skin weights (up to 8 bones per vertex), blend shapes, embedded textures and animations load at runtime. Text-format (ASCII) FBX, versions older than 7.4, macOS and Linux are not tested yet. Godot marks its FBX classes as experimental, so Rigstep pins the Godot version.
+  - When a model refers to texture files that are missing, Rigstep tells the user which ones.
+- **Skeleton:**
+  - Templates for a bird, and a single chain for tails, tentacles and snakes.
+  - Bone names and layouts for Unity (Humanoid avatar), Unreal Engine (Mannequin) and Mixamo, so Mixamo animations can be retargeted.
+  - Taking the skeleton from another rigged glTF file.
+  - Adding single bones and giving bones another parent.
+- **Weights:** a heat-diffusion method like Blender's automatic weights.
+- **Test animation:** a walk cycle, wave or crouch plays on the current rig to show problems in motion.
+- **Moving joints in a test pose:** the change then applies to the skeleton without the pose.
+- **Project file:** keeps the source model, template choice and painted weights, so a rig can be reopened and changed.
+- **Controls:**
+  - Every control can be remapped in the settings: keys, mouse buttons, the scroll wheel, modifier keys (Shift, Ctrl, Alt) and gamepad input.
+  - A profile is a complete set of controls. Users can keep several and switch between them in the settings. Two are built in: QWERTY and AZERTY. On first start, Rigstep picks the one that matches the keyboard layout, or QWERTY if it does not recognise the layout.
+  - The built-in profiles cannot be changed or deleted. Changing a control in one of them creates a copy, so the defaults are always available.
+  - When a new mapping conflicts with an existing one, Rigstep shows the conflict and lets the user choose which one to keep.
+  - Hints and tooltips show the controls of the active profile.
+  - A gamepad can fly the camera: left stick to move, right stick to look, triggers for down and up.
+- **VR:** moving joints, test poses and painting with the controllers.
+- **Brikstep:** it starts Rigstep with the model generated by its 3D pipeline and the target engine. The exact command line is to be decided when both sides are built.
 
-Rigstep opens with that model loaded and the engine's skeleton template chosen. When the user exports, Rigstep writes the output file and exits, and Brikstep stores the result in its design document. The exact command line is to be decided when both sides are built.
+  ```
+  rigstep --input entity.glb --output entity-rigged.glb --engine godot
+  ```
 
-## Status
-
-This README is the specification. A first slice is built:
-
-- import of glTF and GLB, with the choice to use an existing skeleton and its weights,
-- a finished example character in a second window,
-- the camera controls for mouse and keyboard,
-- a humanoid skeleton with Godot's bone names that is fitted to the model, with joint dragging, mirroring and undo,
-- automatic weights, computed again when a joint moves, with a view of the weights and a reach for every bone,
-- a quadruped skeleton that is fitted to the model, with a choice of neck and tail bones,
-- chains of extra bones for hair, tails and skirts, drawn on the model,
-- weight painting with a brush (add, subtract, smooth) or a lasso, rigid parts such as armor plates, on top of the automatic weights or those of the file,
-- joint controls in the corner, to move a joint exactly and to roll its bone,
-- a test pose, by dragging joints or turning them with rings,
-- export to glTF and GLB,
-- access for AI apps, tested with Claude Code,
-- suggestions for the skeleton and loose parts, with a model in Ollama,
-- a browser version,
-- looking at the model in a VR headset, in the room of the user where the headset allows it, not tested with a headset yet.
-
-Everything else is planned.
+  Rigstep opens with that model loaded and the skeleton template of the engine chosen. When the user exports, Rigstep writes the output file and exits, and Brikstep stores the result in its design document.
 
 ## Example character
 
@@ -223,7 +208,7 @@ The example is the male character of the [Universal Base Characters](https://qua
 
 ## Development
 
-Open the folder in Godot 4.7.2 and press F5. To run the tests:
+Open the folder in Godot 4.7.2 and press F5. To run the tests, after opening the project once:
 
 ```
 godot --headless --path . -s tests/test_rigging.gd
@@ -249,7 +234,7 @@ node tests/test_browser.mjs
 
 ### Releases
 
-Every Sunday morning (05:17 UTC), a [GitHub workflow](.github/workflows/release.yml) checks whether any commit on `main` has changed the source code since the last release. Changes to only documentation, tests or the workflow itself do not count. If there are source changes, the workflow runs the tests, builds Rigstep for Windows, macOS and Linux, tests the browser version in Chrome, publishes a release with the list of commits, and puts the browser version on GitHub Pages. That needs "GitHub Actions" as the source in the Pages settings of the repository. The version is the date, such as `2026.12.27`. The workflow can also be started by hand from the Actions tab.
+Every Sunday morning (05:17 UTC), a [GitHub workflow](.github/workflows/release.yml) checks whether any commit on `main` has changed the source code since the last release. Changes to only documentation, tests or the workflow itself do not count. If there are source changes, the workflow runs the tests, builds Rigstep for Windows, macOS and Linux, tests the browser version in Chrome, publishes a [release](https://github.com/VincentVancalbergh/Rigstep/releases) with the list of commits, and puts the browser version on GitHub Pages. Nothing is published when a test fails. Publishing the page needs "GitHub Actions" as the source in the Pages settings of the repository. The version is the date, such as `2026.12.27`. The workflow can also be started by hand from the Actions tab.
 
 ## License
 
