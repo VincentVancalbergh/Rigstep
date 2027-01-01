@@ -74,6 +74,10 @@ Both are the same project, built with [Godot 4](https://godotengine.org).
 ### 4. Refinement
 
 - **Test Pose:** grab any joint and drag it to see the mesh deform. Test poses never change the skeleton itself. Three rings in the joint controls turn the selected joint in any direction, also at the end of a chain, such as a fingertip or an eye. Mirroring applies to the rings, not to dragging a joint. Test poses have their own undo history, which is cleared when Test Pose is turned off.
+- **Example Pose and Test Animation:** two lists under the toolbar, which show while Test Pose is on. They show how the model bends when it moves for real, with all joints together, also the shoulders. There are twelve poses, such as a T-pose, arms up, a crouch and a sword swing, and eleven animations, such as walking, jumping and rolling.
+  - An animation repeats until it is paused. A slider goes to any moment of it. From there, as from an example pose, joints can be dragged further and weights painted. Painting or dragging pauses the animation.
+  - They are fitted to the skeleton, so the model can have other proportions and can stand with its arms down. They are never part of the export.
+  - They need a skeleton with the arms and legs of a person: that of Rigstep, or one from a file that uses the bone names of Godot, Unreal Engine or Mixamo. There are none for four-legged animals yet.
 - **Moving a joint later:** with Test Pose off, a joint can still be moved without moving the mesh. The automatic weights are then computed again for its new place.
 - **Weight painting:** select a bone, then paint its influence with a brush (add, subtract, smooth) or select an area with a lasso and set its weight with a slider. A heat-map colours the mesh by the selected bone's influence. Painting mirrors to the other side by default. A stroke follows the connections between the vertices, so it never paints a distant part of the mesh by accident. The "hover area" shows how the mesh is connected around the mouse: it starts at the vertex under the mouse and fades away with every connection, in purple, which the weights do not use. A slider sets how many connections it covers, because a dense mesh needs more than a low-poly one.
   - **Paint** in the toolbar turns painting on, also in a test pose, where the model bends along during the stroke. Only the bone being painted shows then. Another bone can be picked in the bone list.
@@ -123,7 +127,7 @@ An AI app such as Claude, Codex or ChatGPT can help with the model that is open 
 
 - **Who does what:** the AI app looks at pictures and decides, for example which skeleton suits the character, or where a tail needs a chain. Rigstep itself fits the joints and computes the weights, because language models are not good at exact places.
 - **AI Access** in the status bar turns it on. It is off until the user turns it on, and Rigstep remembers the choice. When two windows are open, only the first one has access. The same window shows what to give to the AI app, which is needed only once.
-- **Commands:** get the state and the bones, take a picture, import, add a skeleton, move a joint, roll a bone, add, rename and remove chains, place a tail, cape or skirt, compute weights, set the reach, bend a test pose, undo, redo, and export. They do the same as the buttons and the mouse, so the user sees them happen and can undo them. Importing and adding a skeleton cannot be undone, like when the user does that. Painting weights is left to the user.
+- **Commands:** get the state and the bones, take a picture, import, add a skeleton, move a joint, roll a bone, add, rename and remove chains, place a tail, cape or skirt, compute weights, set the reach, bend a test pose, show an example pose or animation, undo, redo, and export. They do the same as the buttons and the mouse, so the user sees them happen and can undo them. Importing and adding a skeleton cannot be undone, like when the user does that. Painting weights is left to the user.
 - **Pictures** have no perspective and a fixed size. They can show the skeleton, or what one bone moves. The AI app can point at a place in the last picture, to move a joint or to draw a chain. The camera of the user does not move.
 - An AI app cannot replace a file without saying so explicitly, and has to wait while the user is dragging something or has a question on the screen.
 - **How it works:** the AI app starts a second copy of Rigstep without a window (`rigstep --headless ++ --mcp <key>`). That copy speaks the [Model Context Protocol](https://modelcontextprotocol.io) over its standard input and output, and passes the commands on to the window over `127.0.0.1:47613`. The window only takes commands from this computer that have the key, and none from websites.
@@ -212,6 +216,8 @@ None of this is built yet.
 ## Example character
 
 The example is the male character of the [Universal Base Characters](https://quaternius.com/packs/universalbasecharacters.html) by Quaternius, released under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). See [example/LICENSE.txt](example/LICENSE.txt).
+
+The example poses and test animations come from the [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html) by Quaternius, also released under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). See [animations/LICENSE.txt](animations/LICENSE.txt).
 
 ## Development
 

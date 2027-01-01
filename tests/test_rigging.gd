@@ -58,6 +58,7 @@ func _initialize() -> void:
 	_check_skinned_roll(main)
 	await _check_reach(main)
 	await _check_test_pose(main)
+	await _check_examples(main, "LeftUpperArm", "LeftHand", "the test character")
 	await _check_painting(main)
 	_check_lasso(main)
 	await _check_rigid(main)
@@ -66,7 +67,7 @@ func _initialize() -> void:
 	await _check_computing_over_paint(main)
 	_check_export(rig)
 	await _check_existing_skeleton(main, folder)
-	_check_example(main)
+	await _check_example(main)
 	await _check_quadrupeds(main)
 	await _check_humanoids(main)
 	await _check_chains(main)
@@ -97,6 +98,9 @@ func _check_quadrupeds(main: Node) -> void:
 		_check_animal_joints(rig, what, is_horse)
 		_check_rests(rig, what)
 	await _check_animal_weights(main)
+	main.get_node("%TestPose").button_pressed = true
+	_check(not main.animator.can_animate() and not main.get_node("%TestBar/%Examples").visible, "an animal gets no poses of a person")
+	main.get_node("%TestPose").button_pressed = false
 	_check_export(rig)
 
 	options.get_node("%Reversed").button_pressed = true
@@ -483,6 +487,62 @@ func _check_example(main: Node) -> void:
 	_check_export(rig)
 	_check(main._selected != null and rig.meshes.get_child(0).get_surface_override_material(0) != null, "the example shows the weights of a bone")
 	_check(rig.get_twin(rig.find_bone("upperarm_l")) == rig.find_bone("upperarm_r"), "the example has two matching sides")
+	await _check_examples(main, "upperarm_l", "hand_l", "the example")
+
+
+# Example poses and animations have to fit any skeleton of a person.
+func _check_examples(main: Main, arm: String, hand: String, what: String) -> void:
+	var rig := main.rig
+	var bar: TestBar = main.get_node("%TestBar")
+	var find := func(bone: String) -> Vector3: return rig.get_bone_global_pose(rig.find_bone(bone)).origin
+	var height := main.model.get_bounds().size.y
+	var hips := "pelvis" if rig.find_bone("pelvis") >= 0 else "Hips"
+	var foot := "foot_l" if rig.find_bone("foot_l") >= 0 else "LeftFoot"
+	var hips_at_rest: Vector3 = find.call(hips)
+	var foot_at_rest: Vector3 = find.call(foot)
+	_check(not bar.visible, "%s: the examples wait for a test pose" % what)
+	main.show_example_pose("T-Pose")
+	_check(main.is_test_posing() and bar.visible and bar.get_node("%Examples").visible, "%s: an example pose is a test pose" % what)
+	var along: Vector3 = (find.call(hand) - find.call(arm)).normalized()
+	_check(along.x > 0.98, "%s: the arm points to the side in a T-pose (%.3f)" % [what, along.x])
+	var t_pose := rig.get_pose()
+	main.show_example_pose("Arms Up")
+	_check(find.call(hand).y > find.call("Head").y, "%s: the hands go over the head" % what)
+	main.show_example_pose("Crouch")
+	_check(find.call(hips).y < hips_at_rest.y - height * 0.15, "%s: the hips go down in a crouch" % what)
+	_check(absf(find.call(foot).y - foot_at_rest.y) < height * 0.06, "%s: the foot stays on the ground" % what)
+	main.undo()
+	main.undo()
+	_check(_is_same_pose(rig.get_pose(), t_pose), "%s: every example pose can be undone" % what)
+
+	main.play_animation("Walk")
+	await process_frame
+	await process_frame
+	var step := rig.get_pose()
+	var start := main.animator.get_time()
+	while absf(main.animator.get_time() - start) < 0.1:
+		await process_frame
+	_check(main.animator.is_playing() and rig.get_pose() != step and bar.get_node("%Player").visible, "%s: an animation plays" % what)
+	main.get_node("%Paint").button_pressed = true
+	var paused := rig.get_pose()
+	await process_frame
+	await process_frame
+	_check(not main.animator.is_playing() and rig.get_pose() == paused, "%s: painting pauses the animation" % what)
+	main.get_node("%Paint").button_pressed = false
+	main.undo()
+	_check(_is_same_pose(rig.get_pose(), t_pose), "%s: a whole animation is one step to undo" % what)
+	main.play_animation("Walk")
+	main.get_node("%TestPose").button_pressed = false
+	await process_frame
+	await process_frame
+	_check(not main.animator.is_playing() and not rig.is_posed() and not bar.visible, "%s: the animation ends with the test pose" % what)
+
+
+func _is_same_pose(a: Array[Transform3D], b: Array[Transform3D]) -> bool:
+	for bone in a.size():
+		if not a[bone].is_equal_approx(b[bone]):
+			return false
+	return true
 
 
 # A body with an arm that hangs next to it, one unit wide each, with a gap that

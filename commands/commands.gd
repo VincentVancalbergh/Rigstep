@@ -342,6 +342,27 @@ func test_pose(arguments: Dictionary) -> Result:
 	return Result.new("The model is in a test pose. Look at it with take_picture.")
 
 
+func show_example(arguments: Dictionary) -> Result:
+	if arguments.has("pose") == arguments.has("animation"):
+		return _fail("Give either pose or animation.")
+	if arguments.has("moment") and not arguments.has("animation"):
+		return _fail("moment only works with animation.")
+	if not await _wait_for_weights():
+		return _still_computing()
+	if not main.rig.is_skinned():
+		return _fail("There are no weights yet. Use compute_weights.")
+	if not main.animator.can_animate():
+		return _fail("The examples need a skeleton with the arms and legs of a person. Use test_pose.")
+	if arguments.has("pose"):
+		main.show_example_pose(arguments.pose)
+		return Result.new("The model is in the pose %s. Look at it with take_picture." % arguments.pose)
+	if not arguments.has("moment"):
+		main.play_animation(arguments.animation)
+		return Result.new("%s is playing in the app. Use a moment to look at it with take_picture." % arguments.animation)
+	main.show_animation_moment(arguments.animation, arguments.moment * main.animator.get_length_of(arguments.animation))
+	return Result.new("The model is at that moment of %s. Look at it with take_picture." % arguments.animation)
+
+
 # --- Steps and files ---
 
 

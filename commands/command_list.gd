@@ -19,6 +19,10 @@ const READS := {readOnlyHint = true, openWorldHint = false}
 const CHANGES := {readOnlyHint = false, destructiveHint = false, openWorldHint = false}
 const REPLACES := {readOnlyHint = false, destructiveHint = true, openWorldHint = false}
 
+# The same as in animations/examples.res.
+const POSES: Array[String] = ["Arms Up", "Crouch", "Jump", "Kneel", "Punch", "Push", "Roll", "Run", "Sit", "Step", "Sword Swing", "T-Pose"]
+const ANIMATIONS: Array[String] = ["Crouch Walk", "Dance", "Jump", "Kneel", "Punch", "Push", "Roll", "Run", "Sit Down", "Sword Attack", "Walk"]
+
 const TOOLS: Array[Dictionary] = [
 	{
 		name = "get_state",
@@ -209,6 +213,20 @@ const TOOLS: Array[Dictionary] = [
 				mirror = MIRROR,
 			},
 			required = ["turns"],
+			additionalProperties = false,
+		},
+		annotations = CHANGES,
+	},
+	{
+		name = "show_example",
+		description = "Bends the model like an example: a pose, or a moment of an animation. Only for a skeleton with the arms and legs of a person. The animations are real ones, so they turn all joints together, also the shoulders. Use this to judge the weights, and test_pose to look at a single joint. It never changes the skeleton. Give either pose or animation. Follow it with take_picture.",
+		inputSchema = {
+			type = "object",
+			properties = {
+				pose = {"type": "string", "enum": POSES, "description": "The pose to show."},
+				animation = {"type": "string", "enum": ANIMATIONS, "description": "The animation to use."},
+				moment = {type = "number", minimum = 0, maximum = 1, description = "Only with animation: which part of it has passed. Without this, the animation plays in the app for the user."},
+			},
 			additionalProperties = false,
 		},
 		annotations = CHANGES,

@@ -131,6 +131,7 @@ func _check_chains() -> void:
 func _check_weights() -> void:
 	var rig := _main.rig
 	await _expect_error("test_pose", {turns = []}, "no weights", "a test pose needs weights")
+	await _expect_error("show_example", {pose = "Sit"}, "no weights", "an example needs weights")
 	await _expect_error("export_model", {path = _temp}, "no weights", "an export needs weights")
 	await _run("compute_weights", {})
 	_check(rig.is_skinned(), "the weights are computed")
@@ -151,6 +152,15 @@ func _check_weights() -> void:
 	await _run("test_pose", {turns = turns, mirror = true})
 	_check(rig.get_bone_global_pose(hand).origin.is_equal_approx(after), "the next test pose starts from the normal one")
 	_check(rig.get_bone_global_pose(other_hand).origin.y > other_before.y + 0.1, "and the other arm can follow")
+	await _run("show_example", {pose = "T-Pose"})
+	_check(absf(rig.get_bone_global_pose(hand).origin.y - rig.get_bone_global_pose(rig.find_bone("LeftUpperArm")).origin.y) < 0.05, "an example pose shows")
+	await _run("show_example", {animation = "Walk", moment = 0.5})
+	_check(is_equal_approx(_main.animator.get_time(), _main.animator.get_length() / 2.0) and not _main.animator.is_playing(), "a moment of an animation shows")
+	await _run("show_example", {animation = "Walk"})
+	_check(_main.animator.is_playing(), "an animation plays for the user")
+	await _expect_error("show_example", {}, "either", "an example needs a name")
+	await _expect_error("show_example", {pose = "Fly"}, "one of", "an unknown example is refused")
+	_check(_main.animator.get_poses() == PackedStringArray(CommandList.POSES) and _main.animator.get_animations() == PackedStringArray(CommandList.ANIMATIONS), "the list of examples is complete")
 	await _run("test_pose", {turns = []})
 	_check(not _main.is_test_posing() and not rig.is_posed(), "the test pose ends")
 	_check((await _run("get_state", {})).text.contains("computed by Rigstep"), "the state tells about the weights")

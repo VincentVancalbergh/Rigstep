@@ -1,4 +1,4 @@
-[gd_scene load_steps=26 format=3]
+[gd_scene load_steps=28 format=3]
 
 [ext_resource type="Script" path="res://main/main.gd" id="1"]
 [ext_resource type="PackedScene" path="res://camera/fly_camera.tscn" id="2"]
@@ -23,6 +23,8 @@
 
 [ext_resource type="Script" path="res://web/browser.gd" id="20"]
 [ext_resource type="PackedScene" path="res://vr/vr_dialog.tscn" id="21"]
+[ext_resource type="PackedScene" path="res://animations/test_animator.tscn" id="22"]
+[ext_resource type="PackedScene" path="res://animations/test_bar.tscn" id="23"]
 
 [sub_resource type="ProceduralSkyMaterial" id="sky_material"]
 sky_top_color = Color(0.2, 0.22, 0.26, 1)
@@ -69,6 +71,9 @@ mesh = SubResource("grid")
 
 [node name="Skinner" type="Node" parent="."]
 script = ExtResource("5")
+
+[node name="TestAnimator" parent="." node_paths=PackedStringArray("rig") instance=ExtResource("22")]
+rig = NodePath("../Rig")
 
 [node name="WeightView" type="Node" parent="."]
 script = ExtResource("7")
@@ -204,6 +209,11 @@ unique_name_in_owner = true
 layout_mode = 2
 focus_mode = 0
 text = "Export..."
+
+[node name="TestBar" parent="UI/Layout" instance=ExtResource("23")]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
 
 [node name="Middle" type="HBoxContainer" parent="UI/Layout"]
 layout_mode = 2
@@ -371,6 +381,12 @@ server = NodePath("../../CommandServer")
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/Export" to="." method="_on_export_pressed"]
 [connection signal="file_picked" from="Browser" to="." method="_on_browser_file_picked"]
 [connection signal="pick_failed" from="Browser" to="." method="_on_browser_pick_failed"]
+[connection signal="animation_picked" from="UI/Layout/TestBar" to="." method="_on_test_animation_picked"]
+[connection signal="play_toggled" from="UI/Layout/TestBar" to="." method="_on_test_play_toggled"]
+[connection signal="pose_picked" from="UI/Layout/TestBar" to="." method="_on_test_pose_picked"]
+[connection signal="time_changed" from="UI/Layout/TestBar" to="." method="_on_test_time_changed"]
+[connection signal="time_drag_ended" from="UI/Layout/TestBar" to="." method="_finish_drag"]
+[connection signal="time_drag_started" from="UI/Layout/TestBar" to="." method="_start_drag"]
 [connection signal="pressed" from="UI/Layout/StatusBar/Row/OpenVr" to="." method="_on_open_vr_pressed"]
 [connection signal="pressed" from="UI/Layout/StatusBar/Row/AiAccess" to="UI/AiAccessDialog" method="popup_centered"]
 [connection signal="opened" from="UI/VrDialog" to="." method="_on_vr_dialog_opened"]

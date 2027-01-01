@@ -1,0 +1,10 @@
+examples.res has animations of the Universal Animation Library by Quaternius,
+https://quaternius.com/packs/universalanimationlibrary.html
+
+License: CC0 1.0 Universal (CC0 1.0) Public Domain Dedication
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Changed for Rigstep: thirteen animations of the free Standard version, with other
+names, converted to the bones and the T-pose of Godot's humanoid skeleton
+profile. Keys that make no visible difference are left out. The markers are the
+example poses.

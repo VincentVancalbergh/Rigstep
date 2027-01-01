@@ -1,0 +1,72 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://animations/test_bar.gd" id="1"]
+
+[node name="TestBar" type="PanelContainer"]
+script = ExtResource("1")
+
+[node name="Row" type="HBoxContainer" parent="."]
+layout_mode = 2
+
+[node name="NotUsable" type="Label" parent="Row"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+text = "The example poses and animations need a skeleton with the arms and legs of a person."
+
+[node name="Examples" type="HBoxContainer" parent="Row"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="Pose" type="MenuButton" parent="Row/Examples"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Put the model in a pose from an animation. You can still drag joints from there."
+text = "Example Pose"
+flat = false
+
+[node name="Animation" type="MenuButton" parent="Row/Examples"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Play an animation on the model, to see how it bends while it moves."
+text = "Test Animation"
+flat = false
+
+[node name="Player" type="HBoxContainer" parent="Row/Examples"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="Separator" type="VSeparator" parent="Row/Examples/Player"]
+layout_mode = 2
+
+[node name="Name" type="Label" parent="Row/Examples/Player"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(110, 0)
+layout_mode = 2
+
+[node name="Play" type="Button" parent="Row/Examples/Player"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(64, 0)
+layout_mode = 2
+tooltip_text = "Play or pause the animation. Pausing keeps the pose, to look at it from all sides or to paint weights."
+focus_mode = 0
+toggle_mode = true
+text = "Play"
+
+[node name="Time" type="HSlider" parent="Row/Examples/Player"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+tooltip_text = "Drag to any moment of the animation."
+focus_mode = 0
+step = 0.01
+scrollable = false
+
+[connection signal="toggled" from="Row/Examples/Player/Play" to="." method="_on_play_toggled"]
+[connection signal="drag_ended" from="Row/Examples/Player/Time" to="." method="_on_time_drag_ended"]
+[connection signal="drag_started" from="Row/Examples/Player/Time" to="." method="_on_time_drag_started"]
+[connection signal="value_changed" from="Row/Examples/Player/Time" to="." method="_on_time_value_changed"]

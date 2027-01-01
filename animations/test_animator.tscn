@@ -1,0 +1,18 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://animations/test_animator.gd" id="1"]
+[ext_resource type="SkeletonProfile" path="res://rig/humanoid.tres" id="2"]
+[ext_resource type="AnimationLibrary" path="res://animations/examples.res" id="3"]
+
+[node name="TestAnimator" type="Node"]
+script = ExtResource("1")
+profile = ExtResource("2")
+
+[node name="Skeleton" type="Skeleton3D" parent="."]
+
+[node name="Player" type="AnimationPlayer" parent="."]
+libraries = {
+&"": ExtResource("3")
+}
+
+[connection signal="mixer_applied" from="Player" to="." method="_on_player_mixer_applied"]

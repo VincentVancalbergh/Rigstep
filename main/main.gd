@@ -37,8 +37,10 @@ var _fit: HumanoidFit
 @onready var painter: Painter = $Painter
 @onready var chain_drawer: ChainDrawer = $ChainDrawer
 @onready var suggester: Suggester = $Suggester
+@onready var animator: TestAnimator = $TestAnimator
 @onready var bone_panel: BonePanel = %BonePanel
 @onready var controls: JointControls = %JointControls
+@onready var test_bar: TestBar = %TestBar
 
 
 func _ready() -> void:
@@ -48,6 +50,7 @@ func _ready() -> void:
 	if VrView.ARGUMENT in OS.get_cmdline_user_args():
 		get_tree().change_scene_to_file.call_deferred("res://vr/headset_page.tscn" if Browser.is_used() else "res://vr/vr_view.tscn")
 		return
+	test_bar.show_examples(animator)
 	_update_view()
 	if Browser.is_used():
 		# A web page cannot start programs, and cannot be reached by others.
@@ -63,6 +66,7 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
+	test_bar.show_state(animator)
 	controls.visible = _selected != null
 	if _selected:
 		var bone := _selected.bone
@@ -90,7 +94,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _is_dragging() -> bool:
-	return _dragging or %Blocker.visible or controls.is_dragging() or painter.is_busy() or chain_drawer.is_busy()
+	return _dragging or %Blocker.visible or controls.is_dragging() or test_bar.is_dragging() or painter.is_busy() or chain_drawer.is_busy()
 
 
 func _get_history() -> UndoRedo:
@@ -99,6 +103,7 @@ func _get_history() -> UndoRedo:
 
 ## Returns the name of what was undone, or an empty text when there is nothing.
 func undo() -> String:
+	_pause_animation()
 	var history := _get_history()
 	var action := history.get_current_action_name() if history.has_undo() else ""
 	history.undo()
@@ -106,6 +111,7 @@ func undo() -> String:
 
 
 func redo() -> String:
+	_pause_animation()
 	var history := _get_history()
 	return history.get_current_action_name() if history.redo() else ""
 
@@ -819,8 +825,62 @@ func pose(turns: Array[Dictionary], mirror: bool) -> void:
 	_finish_drag()
 
 
+## Puts the model in an example pose, in one step.
+func show_example_pose(example: String) -> void:
+	%TestPose.button_pressed = true
+	_start_drag()
+	animator.show_pose(example)
+	_finish_drag()
+
+
+## Shows one moment of a test animation, in seconds, in one step.
+func show_animation_moment(animation: String, time: float) -> void:
+	%TestPose.button_pressed = true
+	_start_drag()
+	animator.show_moment(animation, time)
+	_finish_drag()
+
+
+## Plays a test animation, until the user or a command does something else.
+func play_animation(animation: String) -> void:
+	# The brush would have to find the model again in every frame.
+	%Paint.button_pressed = false
+	%TestPose.button_pressed = true
+	_start_drag()
+	animator.play(animation)
+	%Status.text = "Playing %s. Pause it to drag a joint or paint." % animation
+
+
+# The pose stays, as one step to undo from before the animation played.
+func _pause_animation() -> void:
+	if animator.is_playing():
+		animator.pause()
+		_record_pose()
+
+
+func _on_test_pose_picked(example: String) -> void:
+	show_example_pose(example)
+	%Status.text = "Example pose: %s. Drag a joint to change it, or turn off Test Pose to go back." % example
+
+
+func _on_test_animation_picked(animation: String) -> void:
+	play_animation(animation)
+
+
+func _on_test_play_toggled(playing: bool) -> void:
+	if playing:
+		play_animation(animator.get_animation())
+	else:
+		_pause_animation()
+
+
+func _on_test_time_changed(time: float) -> void:
+	animator.show_moment(animator.get_animation(), time)
+
+
 # Remembers everything that a drag can change, to undo it later.
 func _start_drag() -> void:
+	_pause_animation()
 	_positions_before_drag = rig.joint_positions.duplicate()
 	_rolls_before_drag = rig.bone_rolls.duplicate()
 	_pose_before_drag = rig.get_pose()
@@ -971,6 +1031,7 @@ func _on_reach_drag_ended(_changed: bool) -> void:
 
 func _on_paint_toggled(enabled: bool) -> void:
 	if enabled:
+		_pause_animation()
 		bone_panel.stop_adding()
 	_update_shown_joints()
 	_update_weights()
@@ -1032,10 +1093,13 @@ func _on_test_pose_toggled(enabled: bool) -> void:
 		_add_step(_undo, step.action, step.do, step.undo)
 	_lasting_steps.clear()
 	_pose_undo.clear_history()
+	animator.stop()
+	test_bar.visible = enabled
+	test_bar.set_usable(enabled and animator.can_animate())
 	rig.reset_pose()
 	if enabled:
 		bone_panel.stop_adding()
-		%Status.text = "Drag a joint, or a ring in the corner, to bend the model. Turn off Test Pose to go back."
+		%Status.text = "Drag a joint, or a ring in the corner, to bend the model, or try an example at the top. Turn off Test Pose to go back."
 
 
 # --- Other programs ---
