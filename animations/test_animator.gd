@@ -1,220 +1,173 @@
 class_name TestAnimator
 extends Node
-## Bends a rig like the example animations.
-##
-## The animations play on a hidden skeleton in a T-pose. From there they are
-## fitted to the rig, which can have other proportions and can stand with its
-## arms down. Example poses are moments in the animations: every marker in an
-## animation is a pose with that name.
-
-# The bones that have to point the same way as in the animation, whatever way
-# they point at rest, and the bone they point to. Other bones only turn as far
-# from their rest as in the animation, so a bent back stays bent.
-const LIMBS := {
-	UpperArm = "LowerArm", LowerArm = "Hand", Hand = "MiddleProximal",
-	UpperLeg = "LowerLeg", LowerLeg = "Foot",
-	ThumbMetacarpal = "ThumbProximal", ThumbProximal = "ThumbDistal", ThumbDistal = "",
-	IndexProximal = "IndexIntermediate", IndexIntermediate = "IndexDistal", IndexDistal = "",
-	MiddleProximal = "MiddleIntermediate", MiddleIntermediate = "MiddleDistal", MiddleDistal = "",
-	RingProximal = "RingIntermediate", RingIntermediate = "RingDistal", RingDistal = "",
-	LittleProximal = "LittleIntermediate", LittleIntermediate = "LittleDistal", LittleDistal = "",
-}
-# Animations that are not longer than this are only a pose, in seconds.
-const STILL_LENGTH := 0.1
-# A rig without these cannot be animated.
-const NEEDED: Array[String] = ["Hips", "Head", "LeftUpperArm", "LeftLowerArm", "LeftHand", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperArm", "RightLowerArm", "RightHand", "RightUpperLeg", "RightLowerLeg", "RightFoot"]
-
-# What Unreal Engine and Mixamo call the bones, in small letters. In bones with
-# two sides, "?" is the side: "l" or "r" at the end for Unreal Engine, and
-# "left" or "right" at the start for Mixamo.
-const OTHER_NAMES := {
-	Hips = ["pelvis"], Spine = ["spine_01"], Chest = ["spine_02", "spine1"], UpperChest = ["spine_03", "spine2"], Neck = ["neck_01"],
-	Shoulder = ["clavicle_?"], UpperArm = ["upperarm_?", "?arm"], LowerArm = ["lowerarm_?", "?forearm"], Hand = ["hand_?"],
-	UpperLeg = ["thigh_?", "?upleg"], LowerLeg = ["calf_?", "?leg"], Foot = ["foot_?"], Toes = ["ball_?", "?toebase"],
-	ThumbMetacarpal = ["thumb_01_?", "?handthumb1"], ThumbProximal = ["thumb_02_?", "?handthumb2"], ThumbDistal = ["thumb_03_?", "?handthumb3"],
-	IndexProximal = ["index_01_?", "?handindex1"], IndexIntermediate = ["index_02_?", "?handindex2"], IndexDistal = ["index_03_?", "?handindex3"],
-	MiddleProximal = ["middle_01_?", "?handmiddle1"], MiddleIntermediate = ["middle_02_?", "?handmiddle2"], MiddleDistal = ["middle_03_?", "?handmiddle3"],
-	RingProximal = ["ring_01_?", "?handring1"], RingIntermediate = ["ring_02_?", "?handring2"], RingDistal = ["ring_03_?", "?handring3"],
-	LittleProximal = ["pinky_01_?", "?handpinky1"], LittleIntermediate = ["pinky_02_?", "?handpinky2"], LittleDistal = ["pinky_03_?", "?handpinky3"],
-}
+## Bends the rig like example animations, or like those in a file.
 
 @export var rig: Rig
-@export var profile: SkeletonProfile
 
-# For every bone of the hidden skeleton: the bone of the rig, or -1.
-var _rig_bones: PackedInt32Array
-# How to turn the rig from its rest to the T-pose, for every bone of the hidden
-# skeleton.
-var _from_rest: Array[Basis] = []
-var _animation := ""
+# The actor that showed the last pose or animation.
+var _actor: TestActor
+# The one with the animations of a file, or null.
+var _from_file: TestActor
 
-@onready var player: AnimationPlayer = $Player
-@onready var skeleton: Skeleton3D = $Skeleton
+@onready var examples: Node = $Examples
 
 
-func _ready() -> void:
-	for i in profile.bone_size:
-		skeleton.add_bone(profile.get_bone_name(i))
-		skeleton.set_bone_parent(i, profile.find_bone(profile.get_bone_parent(i)))
-		skeleton.set_bone_rest(i, profile.get_reference_pose(i))
-	skeleton.reset_bone_poses()
-
-
-## The names of all example animations.
+## The example animations that fit the rig.
 func get_animations() -> PackedStringArray:
 	var animations := PackedStringArray()
-	for animation in player.get_animation_list():
-		# Some are only there for their pose.
-		if player.get_animation(animation).length > STILL_LENGTH:
-			animations.append(animation)
+	for actor in _get_fitting_examples():
+		animations.append_array(actor.get_animations())
 	return animations
 
 
-## The names of all example poses.
+## The example poses that fit the rig.
 func get_poses() -> PackedStringArray:
 	var poses := PackedStringArray()
-	for animation in player.get_animation_list():
-		poses.append_array(player.get_animation(animation).get_marker_names())
-	poses.sort()
+	for actor in _get_fitting_examples():
+		poses.append_array(actor.get_poses())
 	return poses
 
 
-## False when the rig has no arms and legs like those of a person.
-func can_animate() -> bool:
-	var bones := _find_bones()
-	for bone in NEEDED:
-		if bones[profile.find_bone(bone)] < 0:
-			return false
-	# The model has to stand up and look forward.
-	var place := func(bone: String) -> Vector3: return rig.joint_positions[bones[profile.find_bone(bone)]]
-	var up: Vector3 = place.call("Head") - place.call("Hips")
-	var left: Vector3 = place.call("LeftUpperLeg") - place.call("RightUpperLeg")
-	return up.normalized().y > 0.7 and left.normalized().x > 0.7
+## The animations of the file that was loaded last, when they fit the rig.
+func get_file_animations() -> PackedStringArray:
+	return _from_file.get_animations() if _from_file and _from_file.fits(rig) else PackedStringArray()
 
 
-## Puts the rig in an example pose.
+## Loads the animations of a file. Returns what is wrong, or an empty text.
+func load_file(path: String, scene: Node = null) -> String:
+	if scene == null:
+		scene = Model.read_skeleton_file(path)
+	if scene == null:
+		return "it cannot be read"
+	var actor := _create_actor(scene)
+	if actor == null:
+		return "it has no animation of a skeleton"
+	actor.name = "FromFile"
+	add_child(actor)
+	if not actor.fits(rig):
+		actor.free()
+		return "its bones have other names than those here"
+	# The name of an example always means the example.
+	var examples_here := get_animations()
+	for library_name in actor.player.get_animation_library_list():
+		var library := actor.player.get_animation_library(library_name)
+		for animation in library.get_animation_list():
+			# Blender puts the name of the skeleton in front.
+			var short := animation.get_slice("|", animation.get_slice_count("|") - 1)
+			if short in examples_here:
+				short += " (file)"
+			if short != animation and not library.has_animation(short):
+				library.rename_animation(animation, short)
+	forget_file()
+	_from_file = actor
+	return ""
+
+
+func forget_file() -> void:
+	if _from_file:
+		if _actor == _from_file:
+			_actor = null
+		_from_file.free()
+		_from_file = null
+
+
 func show_pose(pose: String) -> void:
-	for animation in player.get_animation_list():
-		if player.get_animation(animation).has_marker(pose):
-			show_moment(animation, player.get_animation(animation).get_marker_time(pose))
-			if not animation in get_animations():
-				_animation = ""
+	for actor in _get_fitting_examples():
+		if pose in actor.get_poses():
+			_use(actor)
+			actor.show_pose(rig, pose)
 			return
 
 
-## Puts the rig in the pose at a moment of an animation, in seconds.
 func show_moment(animation: String, time: float) -> void:
-	_measure_rig()
-	_animation = animation
-	player.play(animation)
-	player.seek(time, true)
-	player.pause()
+	_use(_find_actor(animation))
+	_actor.show_moment(rig, animation, time)
 
 
-## Plays an animation, from the moment that is showing when it is the same one.
 func play(animation: String) -> void:
-	_measure_rig()
-	_animation = animation
-	player.play(animation)
+	_use(_find_actor(animation))
+	_actor.play(rig, animation)
 
 
 func pause() -> void:
-	player.pause()
+	if _actor:
+		_actor.player.pause()
 
 
 ## Forgets the last animation.
 func stop() -> void:
-	player.stop(true)
-	_animation = ""
+	_use(null)
 
 
 func is_playing() -> bool:
-	return player.is_playing()
+	return _actor != null and _actor.player.is_playing()
 
 
 ## The animation that is playing or paused, or an empty text.
 func get_animation() -> String:
-	return _animation
+	return _actor.animation if _actor else ""
 
 
 func get_time() -> float:
-	return player.current_animation_position
+	return _actor.player.current_animation_position
 
 
 func get_length() -> float:
-	return player.current_animation_length
+	return _actor.player.current_animation_length
 
 
 func get_length_of(animation: String) -> float:
-	return player.get_animation(animation).length
+	return _find_actor(animation).player.get_animation(animation).length
 
 
-# Compares the rig to the T-pose. The skeleton can have changed since last time.
-func _measure_rig() -> void:
-	_rig_bones = _find_bones()
-	_from_rest.clear()
-	for i in skeleton.get_bone_count():
-		var bone_name := skeleton.get_bone_name(i)
-		var part := bone_name.trim_prefix("Left").trim_prefix("Right")
-		var turn := Basis.IDENTITY
-		if LIMBS.has(part):
-			var side := bone_name.trim_suffix(part)
-			var next := skeleton.find_bone(side + LIMBS[part]) if LIMBS[part] else -1
-			# The last bone of a finger goes on like the one before it.
-			turn = _from_rest[skeleton.get_bone_parent(i)]
-			if next >= 0 and _rig_bones[i] >= 0 and _rig_bones[next] >= 0:
-				var here := rig.joint_positions[_rig_bones[next]] - rig.joint_positions[_rig_bones[i]]
-				var there := skeleton.get_bone_global_rest(next).origin - skeleton.get_bone_global_rest(i).origin
-				if not here.is_zero_approx():
-					turn = Basis(Quaternion(here.normalized(), there.normalized()))
-		_from_rest.append(turn)
+func _use(actor: TestActor) -> void:
+	if _actor and _actor != actor:
+		_actor.stop()
+	_actor = actor
 
 
-func _find_bones() -> PackedInt32Array:
-	var others := {}
-	for bone in rig.get_bone_count():
-		# Mixamo puts "mixamorig:" in front, sometimes with a number.
-		var bone_name := rig.get_bone_name(bone).to_lower()
-		if bone_name.begins_with("mixamorig"):
-			bone_name = bone_name.trim_prefix("mixamorig").lstrip("0123456789:_")
-		if not others.has(bone_name):
-			others[bone_name] = bone
-	var bones := PackedInt32Array()
-	for i in profile.bone_size:
-		var bone_name := String(profile.get_bone_name(i))
-		var bone: int = others.get(bone_name.to_lower(), -1)
-		var part := bone_name.trim_prefix("Left").trim_prefix("Right")
-		var side := bone_name.trim_suffix(part).to_lower()
-		for other: String in OTHER_NAMES.get(part, []):
-			if bone < 0:
-				bone = others.get(other.replace("?", side if other.begins_with("?") else side.left(1)), -1)
-		bones.append(bone)
-	return bones
+func _get_fitting_examples() -> Array[TestActor]:
+	var fitting: Array[TestActor] = []
+	for actor: TestActor in examples.get_children():
+		if rig.is_created() and actor.fits(rig):
+			fitting.append(actor)
+	return fitting
 
 
-# The hidden skeleton has a new pose.
-func _on_player_mixer_applied() -> void:
-	if _rig_bones.is_empty() or not rig.is_created():
-		return
-	rig.reset_bone_poses()
-	for i in skeleton.get_bone_count():
-		var bone := _rig_bones[i]
-		if bone < 0:
-			continue
-		var pose := skeleton.get_bone_global_pose(i)
-		var turn := pose.basis * skeleton.get_bone_global_rest(i).basis.inverse() * _from_rest[i]
-		var place := rig.get_bone_global_pose(bone).origin
-		if skeleton.get_bone_name(i) == "Hips":
-			place += (pose.origin - skeleton.get_bone_global_rest(i).origin) * _get_leg_ratio()
-		rig.set_bone_global_pose(bone, Transform3D(turn * rig.get_bone_global_rest(bone).basis, place))
-	rig.update_joints()
+func _find_actor(animation: String) -> TestActor:
+	if animation in get_file_animations():
+		return _from_file
+	for actor in _get_fitting_examples():
+		if animation in actor.get_animations():
+			return actor
+	return null
 
 
-# How long the legs are, compared to those of the hidden skeleton. The hips move
-# as much more or less, so the feet stay on the ground.
-func _get_leg_ratio() -> float:
-	var hip := skeleton.find_bone("LeftUpperLeg")
-	var foot := skeleton.find_bone("LeftFoot")
-	var here := rig.joint_positions[_rig_bones[hip]].y - rig.joint_positions[_rig_bones[foot]].y
-	var there := skeleton.get_bone_global_rest(hip).origin.y - skeleton.get_bone_global_rest(foot).origin.y
-	return here / there
+# Returns null when nothing in the scene animates a skeleton. The scene is freed
+# or becomes a part of the actor.
+func _create_actor(scene: Node) -> TestActor:
+	var skeletons := scene.find_children("*", "Skeleton3D", true, false)
+	for player: AnimationPlayer in scene.find_children("*", "AnimationPlayer", true, false):
+		for skeleton: Skeleton3D in skeletons:
+			if not _is_animated(player, skeleton):
+				continue
+			for mesh: Node in scene.find_children("*", "ImporterMeshInstance3D", true, false) + scene.find_children("*", "MeshInstance3D", true, false):
+				mesh.queue_free()
+			var actor := TestActor.new()
+			actor.add_child(scene)
+			actor.skeleton = skeleton
+			actor.player = player
+			actor.hide()
+			return actor
+	scene.free()
+	return null
+
+
+func _is_animated(player: AnimationPlayer, skeleton: Skeleton3D) -> bool:
+	var root := player.get_node(player.root_node)
+	for animation in player.get_animation_list():
+		var tracks := player.get_animation(animation)
+		for track in tracks.get_track_count():
+			if tracks.track_get_type(track) == Animation.TYPE_ROTATION_3D and root.get_node_or_null(NodePath(tracks.track_get_path(track).get_concatenated_names())) == skeleton:
+				return true
+	return false

@@ -338,6 +338,15 @@ access = 2
 filters = PackedStringArray("*.glb;Binary glTF", "*.gltf;glTF")
 use_native_dialog = true
 
+[node name="AnimationDialog" type="FileDialog" parent="UI"]
+unique_name_in_owner = true
+title = "Load Animations"
+ok_button_text = "Open"
+file_mode = 0
+access = 2
+filters = PackedStringArray("*.glb,*.gltf,*.fbx;Files with animations")
+use_native_dialog = true
+
 [node name="SkeletonDialog" type="ConfirmationDialog" parent="UI"]
 unique_name_in_owner = true
 title = "Use the Existing Skeleton?"
@@ -368,6 +377,7 @@ server = NodePath("../../CommandServer")
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/Import" to="." method="_on_import_pressed"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/OpenExample" to="." method="_on_open_example_pressed"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/AddSkeleton" to="UI/SkeletonOptions" method="popup_centered"]
+[connection signal="file_wanted" from="UI/SkeletonOptions" to="." method="_on_skeleton_file_wanted"]
 [connection signal="confirmed" from="UI/SkeletonOptions" to="." method="_on_skeleton_options_confirmed"]
 [connection signal="suggest_pressed" from="UI/SkeletonOptions" to="." method="_on_suggest_pressed"]
 [connection signal="visibility_changed" from="UI/SkeletonOptions" to="." method="_on_skeleton_options_visibility_changed"]
@@ -379,9 +389,9 @@ server = NodePath("../../CommandServer")
 [connection signal="toggled" from="UI/Layout/Toolbar/Buttons/Paint" to="." method="_on_paint_toggled"]
 [connection signal="toggled" from="UI/Layout/Toolbar/Buttons/TestPose" to="." method="_on_test_pose_toggled"]
 [connection signal="pressed" from="UI/Layout/Toolbar/Buttons/Export" to="." method="_on_export_pressed"]
-[connection signal="file_picked" from="Browser" to="." method="_on_browser_file_picked"]
 [connection signal="pick_failed" from="Browser" to="." method="_on_browser_pick_failed"]
 [connection signal="animation_picked" from="UI/Layout/TestBar" to="." method="_on_test_animation_picked"]
+[connection signal="file_wanted" from="UI/Layout/TestBar" to="." method="_on_animation_file_wanted"]
 [connection signal="play_toggled" from="UI/Layout/TestBar" to="." method="_on_test_play_toggled"]
 [connection signal="pose_picked" from="UI/Layout/TestBar" to="." method="_on_test_pose_picked"]
 [connection signal="time_changed" from="UI/Layout/TestBar" to="." method="_on_test_time_changed"]
@@ -403,5 +413,6 @@ server = NodePath("../../CommandServer")
 [connection signal="drag_started" from="UI/Layout/Middle/Side/ReachPanel/Rows/Reach" to="." method="_on_reach_drag_started"]
 [connection signal="value_changed" from="UI/Layout/Middle/Side/ReachPanel/Rows/Reach" to="." method="_on_reach_value_changed"]
 [connection signal="confirmed" from="UI/SkeletonDialog" to="." method="_on_skeleton_dialog_confirmed"]
+[connection signal="file_selected" from="UI/AnimationDialog" to="." method="load_animations"]
 [connection signal="file_selected" from="UI/ImportDialog" to="." method="import_model"]
 [connection signal="file_selected" from="UI/ExportDialog" to="." method="export_model"]

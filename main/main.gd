@@ -50,7 +50,6 @@ func _ready() -> void:
 	if VrView.ARGUMENT in OS.get_cmdline_user_args():
 		get_tree().change_scene_to_file.call_deferred("res://vr/headset_page.tscn" if Browser.is_used() else "res://vr/vr_view.tscn")
 		return
-	test_bar.show_examples(animator)
 	_update_view()
 	if Browser.is_used():
 		# A web page cannot start programs, and cannot be reached by others.
@@ -194,7 +193,7 @@ func _on_open_example_pressed() -> void:
 
 func _on_import_pressed() -> void:
 	if Browser.is_used():
-		$Browser.pick_model()
+		$Browser.pick_file(Browser.ACCEPTED_MODELS, _on_browser_file_picked)
 	else:
 		%ImportDialog.popup_centered_ratio()
 
@@ -346,6 +345,10 @@ func _on_skeleton_options_confirmed() -> void:
 	bone_panel.start_guide(parts)
 
 
+func _on_skeleton_file_wanted() -> void:
+	$Browser.pick_file(Browser.ACCEPTED_SKELETONS, %SkeletonOptions.load_file)
+
+
 func _on_suggest_pressed() -> void:
 	if suggester.is_busy():
 		return
@@ -489,14 +492,20 @@ func _on_guide_ended() -> void:
 ## to know about it, if anything.
 func add_skeleton() -> String:
 	var options: SkeletonOptions = %SkeletonOptions
+	var file := options.get_file()
+	var profile := file.get_profile(options) if file else options.get_profile()
 	_remove_skeleton()
+	if profile == null:
+		_use_file_skeleton(file, null, PackedVector3Array())
+		return "Rigstep does not know these bones, so the skeleton only has the right size. "
+	var is_animal := file.is_animal() if file else options.is_quadruped()
 	%Status.text = "Fitting the skeleton to the model..."
 	# The first of these can come before the text is drawn.
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var note := ""
 	%Blocker.show()
-	var fit: RefCounted = await _run_in_background(options.create_fit.bind(model.get_points(), options.is_quadruped()))
+	var fit: RefCounted = await _run_in_background(options.create_fit.bind(model.get_points(), is_animal))
 	var turn: float = await _run_in_background(fit.find_turn)
 	if options.is_reversed():
 		turn += PI
@@ -504,18 +513,33 @@ func add_skeleton() -> String:
 		model.turn(turn)
 		_focus()
 		note = "Rigstep turned the model to face forward. "
-		fit = await _run_in_background(options.create_fit.bind(model.get_points(), options.is_quadruped()))
+		fit = await _run_in_background(options.create_fit.bind(model.get_points(), is_animal))
 	_fit = fit as HumanoidFit
-	var profile := options.get_profile()
 	var positions: PackedVector3Array = await _run_in_background(fit.get_positions.bind(profile))
 	%Blocker.hide()
 	if positions.is_empty():
 		note += "Rigstep could not find the arms and legs, so the skeleton only has the right height. "
-	rig.create(model.get_bounds(), profile, positions)
-	_fill_bone_tree()
-	_update_view()
+	if file:
+		_use_file_skeleton(file, profile, positions)
+	else:
+		rig.create(model.get_bounds(), profile, positions)
+		_fill_bone_tree()
+		_update_view()
 	%Status.text = note + "Drag the joints onto the model. Hold Shift to leave the child joints where they are."
 	return note
+
+
+# Puts the joints where the fit found them, if it did.
+func _use_file_skeleton(file: FileSkeleton, profile: SkeletonProfile, positions: PackedVector3Array) -> void:
+	var source := file.create_source(model.get_bounds())
+	rig.create_from_source(source, model.get_bounds())
+	for bone in file.get_unweighted_bones():
+		rig.unweighted_bones[bone] = true
+	if positions:
+		rig.set_joint_positions(file.fit(source, profile, positions))
+	_fill_bone_tree()
+	_update_view()
+	%Status.text = "Drag the joints onto the model. Hold Shift to leave the child joints where they are."
 
 
 # Runs a slow action that does not touch the scene, while the screen goes on.
@@ -867,6 +891,35 @@ func _on_test_animation_picked(animation: String) -> void:
 	play_animation(animation)
 
 
+func _on_animation_file_wanted() -> void:
+	if Browser.is_used():
+		$Browser.pick_file(Browser.ACCEPTED_SKELETONS, load_animations)
+	else:
+		%AnimationDialog.popup_centered_ratio()
+
+
+## Loads the animations of a file to test with, and plays the first one. Returns
+## what is wrong, or an empty text.
+func load_animations(path: String) -> String:
+	_pause_animation()
+	%Status.text = "Loading the animations of %s..." % path.get_file()
+	%Blocker.show()
+	var scene: Node = await _run_in_background(Model.read_skeleton_file.bind(path))
+	%Blocker.hide()
+	var problem := "it cannot be read"
+	if scene:
+		problem = animator.load_file(path, scene)
+	if problem:
+		%Status.text = "Could not use the animations of %s: %s." % [path.get_file(), problem]
+		return problem
+	var animations := animator.get_file_animations()
+	play_animation(animations[0])
+	test_bar.show_examples(animator)
+	if animations.size() > 1:
+		%Status.text = "Loaded %d animations of %s. Pick another one under Test Animation." % [animations.size(), path.get_file()]
+	return ""
+
+
 func _on_test_play_toggled(playing: bool) -> void:
 	if playing:
 		play_animation(animator.get_animation())
@@ -1095,7 +1148,8 @@ func _on_test_pose_toggled(enabled: bool) -> void:
 	_pose_undo.clear_history()
 	animator.stop()
 	test_bar.visible = enabled
-	test_bar.set_usable(enabled and animator.can_animate())
+	if enabled:
+		test_bar.show_examples(animator)
 	rig.reset_pose()
 	if enabled:
 		bone_panel.stop_adding()

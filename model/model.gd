@@ -36,6 +36,28 @@ static func read_file(path: String) -> Node:
 	return document.generate_scene(state) if error == OK else null
 
 
+## Reads a file for its skeleton or animations, also an FBX file. Some files only
+## have bones and no mesh, so those are not marked as a skeleton.
+static func read_skeleton_file(path: String) -> Node:
+	for all_are_bones: bool in [false, true]:
+		var is_fbx := path.get_extension().to_lower() == "fbx"
+		var document: GLTFDocument = FBXDocument.new() if is_fbx else GLTFDocument.new()
+		var state: GLTFState = FBXState.new() if is_fbx else GLTFState.new()
+		state.import_as_skeleton_bones = all_are_bones
+		if document.append_from_file(path, state) != OK:
+			return null
+		var scene := document.generate_scene(state)
+		if scene is Skeleton3D:
+			# Without anything else in the file, it is at the top.
+			var top := Node3D.new()
+			top.add_child(scene)
+			return top
+		if scene == null or all_are_bones or scene.find_children("*", "Skeleton3D", true, false):
+			return scene
+		scene.free()
+	return null
+
+
 ## The same for a GLB file in memory.
 static func read_buffer(data: PackedByteArray) -> Node:
 	var document := GLTFDocument.new()
@@ -202,15 +224,15 @@ func _read_rig(scene: Node) -> SourceRig:
 	return result
 
 
-# Where the mesh is while the skeleton is at rest.
-func _get_rest_transform(source: MeshInstance3D) -> Transform3D:
+## Where the mesh is while the skeleton is at rest.
+static func get_rest_transform(source: MeshInstance3D) -> Transform3D:
 	var skeleton := source.get_node_or_null(source.skeleton) as Skeleton3D
 	if source.skin and skeleton:
 		return _get_bind_transform(source.skin, 0, skeleton)
 	return source.global_transform
 
 
-func _get_bind_transform(skin: Skin, bind: int, skeleton: Skeleton3D) -> Transform3D:
+static func _get_bind_transform(skin: Skin, bind: int, skeleton: Skeleton3D) -> Transform3D:
 	var bone := SourceRig.get_bind_bone(skin, bind, skeleton)
 	return skeleton.global_transform * skeleton.get_bone_global_rest(bone) * skin.get_bind_pose(bind)
 
@@ -232,7 +254,7 @@ func _copy_mesh(source: MeshInstance3D) -> MeshInstance3D:
 	var copy := MeshInstance3D.new()
 	copy.name = source.name
 	copy.mesh = source.mesh
-	copy.transform = _get_rest_transform(source)
+	copy.transform = get_rest_transform(source)
 	var skeleton := source.get_node_or_null(source.skeleton) as Skeleton3D
 	if source.skin and skeleton and not _is_undeformed(source, skeleton, copy.transform):
 		# The bones bend the mesh even at rest. Keep the shape they give it.

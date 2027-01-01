@@ -1,18 +1,17 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://animations/test_animator.gd" id="1"]
-[ext_resource type="SkeletonProfile" path="res://rig/humanoid.tres" id="2"]
-[ext_resource type="AnimationLibrary" path="res://animations/examples.res" id="3"]
+[ext_resource type="PackedScene" path="res://animations/person.tscn" id="2"]
+[ext_resource type="PackedScene" path="res://animations/dog.tscn" id="3"]
+[ext_resource type="PackedScene" path="res://animations/horse.tscn" id="4"]
 
 [node name="TestAnimator" type="Node"]
 script = ExtResource("1")
-profile = ExtResource("2")
 
-[node name="Skeleton" type="Skeleton3D" parent="."]
+[node name="Examples" type="Node" parent="."]
 
-[node name="Player" type="AnimationPlayer" parent="."]
-libraries = {
-&"": ExtResource("3")
-}
+[node name="Person" parent="Examples" instance=ExtResource("2")]
 
-[connection signal="mixer_applied" from="Player" to="." method="_on_player_mixer_applied"]
+[node name="Dog" parent="Examples" instance=ExtResource("3")]
+
+[node name="Horse" parent="Examples" instance=ExtResource("4")]

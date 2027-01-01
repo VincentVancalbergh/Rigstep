@@ -22,11 +22,13 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 selected = 0
-item_count = 2
+item_count = 3
 popup/item_0/text = "Humanoid (two legs)"
 popup/item_0/id = 0
 popup/item_1/text = "Quadruped (four legs)"
 popup/item_1/id = 1
+popup/item_2/text = "From a file"
+popup/item_2/id = 2
 
 [node name="Suggest" type="Button" parent="Rows/Choice"]
 unique_name_in_owner = true
@@ -80,13 +82,33 @@ unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Turn this on when Rigstep put the head where the tail is."
 
+[node name="FileRows" type="VBoxContainer" parent="Rows"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+
+[node name="ChooseFile" type="Button" parent="Rows/FileRows"]
+layout_mode = 2
+size_flags_horizontal = 0
+tooltip_text = "Use the skeleton of another character, so animations that were made for it fit this model."
+text = "Choose a File..."
+
+[node name="FileNote" type="Label" parent="Rows/FileRows"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(420, 0)
+layout_mode = 2
+text = "A GLB, glTF or FBX file with a skeleton. Its weights and animations are not used."
+autowrap_mode = 3
+
 [node name="PartsLabel" type="Label" parent="Rows"]
+unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Rigstep helps to give each of these a chain of bones, one by one."
 mouse_filter = 0
 text = "Parts that swing by themselves"
 
 [node name="Parts" type="GridContainer" parent="Rows"]
+unique_name_in_owner = true
 layout_mode = 2
 columns = 2
 
@@ -111,5 +133,16 @@ unique_name_in_owner = true
 layout_mode = 2
 text = "Cape or veil"
 
+[node name="FileDialog" type="FileDialog" parent="."]
+unique_name_in_owner = true
+title = "Choose a File with a Skeleton"
+ok_button_text = "Open"
+file_mode = 0
+access = 2
+filters = PackedStringArray("*.glb,*.gltf,*.fbx;Models with a skeleton")
+use_native_dialog = true
+
+[connection signal="pressed" from="Rows/FileRows/ChooseFile" to="." method="_on_choose_file_pressed"]
+[connection signal="file_selected" from="FileDialog" to="." method="load_file"]
 [connection signal="pressed" from="Rows/Choice/Suggest" to="." method="_on_suggest_pressed"]
 [connection signal="item_selected" from="Rows/Choice/Template" to="." method="_on_template_selected"]

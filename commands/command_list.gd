@@ -19,10 +19,6 @@ const READS := {readOnlyHint = true, openWorldHint = false}
 const CHANGES := {readOnlyHint = false, destructiveHint = false, openWorldHint = false}
 const REPLACES := {readOnlyHint = false, destructiveHint = true, openWorldHint = false}
 
-# The same as in animations/examples.res.
-const POSES: Array[String] = ["Arms Up", "Crouch", "Jump", "Kneel", "Punch", "Push", "Roll", "Run", "Sit", "Step", "Sword Swing", "T-Pose"]
-const ANIMATIONS: Array[String] = ["Crouch Walk", "Dance", "Jump", "Kneel", "Punch", "Push", "Roll", "Run", "Sit Down", "Sword Attack", "Walk"]
-
 const TOOLS: Array[Dictionary] = [
 	{
 		name = "get_state",
@@ -72,7 +68,8 @@ const TOOLS: Array[Dictionary] = [
 		inputSchema = {
 			type = "object",
 			properties = {
-				template = {"type": "string", "enum": ["humanoid", "quadruped"], "description": "humanoid for two arms and two legs, quadruped for an animal on four legs."},
+				template = {"type": "string", "enum": ["humanoid", "quadruped", "file"], "description": "humanoid for two arms and two legs, quadruped for an animal on four legs, file for the skeleton of another file."},
+				file = {type = "string", description = "Only with the template file: full path of a GLB, glTF or FBX file with a skeleton. Its joints are fitted when it is the skeleton of a person."},
 				neck_bones = {type = "integer", minimum = 1, maximum = 8, description = "Only for a quadruped. Two suit a dog, three or four a horse. The default is 2."},
 				tail_bones = {type = "integer", minimum = 0, maximum = 12, description = "Only for a quadruped, 0 without a tail. The default is 4."},
 				head_at_other_end = {type = "boolean", description = "Only for a quadruped, when Rigstep took the tail for the head."},
@@ -219,14 +216,25 @@ const TOOLS: Array[Dictionary] = [
 	},
 	{
 		name = "show_example",
-		description = "Bends the model like an example: a pose, or a moment of an animation. Only for a skeleton with the arms and legs of a person. The animations are real ones, so they turn all joints together, also the shoulders. Use this to judge the weights, and test_pose to look at a single joint. It never changes the skeleton. Give either pose or animation. Follow it with take_picture.",
+		description = "Bends the model like an example: a pose, or a moment of an animation. For a person, or an animal on four legs. The animations are real ones, so they turn all joints together, also the shoulders. Use this to judge the weights, and test_pose to look at a single joint. It never changes the skeleton. Without pose and animation, it lists the names that suit this skeleton. Follow it with take_picture.",
 		inputSchema = {
 			type = "object",
 			properties = {
-				pose = {"type": "string", "enum": POSES, "description": "The pose to show."},
-				animation = {"type": "string", "enum": ANIMATIONS, "description": "The animation to use."},
+				pose = {"type": "string", "description": "The pose to show. Not together with animation."},
+				animation = {"type": "string", "description": "The animation to use."},
 				moment = {type = "number", minimum = 0, maximum = 1, description = "Only with animation: which part of it has passed. Without this, the animation plays in the app for the user."},
 			},
+			additionalProperties = false,
+		},
+		annotations = CHANGES,
+	},
+	{
+		name = "load_animations",
+		description = "Loads the animations of a GLB, glTF or FBX file, to see how the model bends in them. They have to be made for a person, or for a skeleton with the same bone names as here. The first one plays in the app for the user. Use show_example for the others. They are not exported. This replaces the animations of an earlier file.",
+		inputSchema = {
+			type = "object",
+			properties = {path = {type = "string", description = "Full path of the file."}},
+			required = ["path"],
 			additionalProperties = false,
 		},
 		annotations = CHANGES,

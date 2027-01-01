@@ -359,6 +359,13 @@ func reset_pose() -> void:
 	update_joints()
 
 
+func get_bone_names() -> PackedStringArray:
+	var names := PackedStringArray()
+	for bone in get_bone_count():
+		names.append(get_bone_name(bone))
+	return names
+
+
 ## The same bone on the other side of the body, or -1 for a bone in the middle.
 func get_twin(bone: int) -> int:
 	for twin_name in get_twin_names(get_bone_name(bone)):

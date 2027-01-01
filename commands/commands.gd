@@ -183,13 +183,21 @@ func add_skeleton(arguments: Dictionary) -> Result:
 		return _fail("No model is open. Use import_model.")
 	if not await _wait_for_weights():
 		return _still_computing()
+	if (arguments.template == "file") != arguments.has("file"):
+		return _fail("The template file and the input file need each other.")
 	var is_quadruped: bool = arguments.template == "quadruped"
 	var options: SkeletonOptions = main.get_node("%SkeletonOptions")
 	options.choose(SkeletonOptions.Template.QUADRUPED if is_quadruped else SkeletonOptions.Template.HUMANOID,
 			int(arguments.get("neck_bones", 2)), int(arguments.get("tail_bones", 4)), arguments.get("head_at_other_end", false))
+	if arguments.has("file"):
+		var problem := _check_path(arguments.file)
+		problem = problem if problem else options.load_file(arguments.file)
+		if problem:
+			return _fail("Could not use %s: %s." % [arguments.file, problem])
+		options.choose(SkeletonOptions.Template.FILE)
 	var note := await main.add_skeleton()
 	await _wait_for_physics()
-	return Result.new("Added a %s skeleton with %d bones. %s" % [arguments.template, main.rig.get_bone_count(), note])
+	return Result.new("Added a %s skeleton with %d bones. %s" % [arguments.file.get_file() if arguments.has("file") else arguments.template, main.rig.get_bone_count(), note])
 
 
 func move_joint(arguments: Dictionary) -> Result:
@@ -343,7 +351,7 @@ func test_pose(arguments: Dictionary) -> Result:
 
 
 func show_example(arguments: Dictionary) -> Result:
-	if arguments.has("pose") == arguments.has("animation"):
+	if arguments.has("pose") and arguments.has("animation"):
 		return _fail("Give either pose or animation.")
 	if arguments.has("moment") and not arguments.has("animation"):
 		return _fail("moment only works with animation.")
@@ -351,8 +359,15 @@ func show_example(arguments: Dictionary) -> Result:
 		return _still_computing()
 	if not main.rig.is_skinned():
 		return _fail("There are no weights yet. Use compute_weights.")
-	if not main.animator.can_animate():
-		return _fail("The examples need a skeleton with the arms and legs of a person. Use test_pose.")
+	var poses := main.animator.get_poses()
+	var animations := main.animator.get_file_animations() + main.animator.get_animations()
+	if animations.is_empty():
+		return _fail("There are no examples for this skeleton. Use test_pose.")
+	var names := "Poses: %s.\nAnimations: %s." % [", ".join(poses), ", ".join(animations)]
+	if arguments.get("pose", "") not in poses + PackedStringArray([""]) or arguments.get("animation", "") not in animations + PackedStringArray([""]):
+		return _fail("There is no example with that name. " + names)
+	if not arguments.has("pose") and not arguments.has("animation"):
+		return Result.new(names)
 	if arguments.has("pose"):
 		main.show_example_pose(arguments.pose)
 		return Result.new("The model is in the pose %s. Look at it with take_picture." % arguments.pose)
@@ -361,6 +376,18 @@ func show_example(arguments: Dictionary) -> Result:
 		return Result.new("%s is playing in the app. Use a moment to look at it with take_picture." % arguments.animation)
 	main.show_animation_moment(arguments.animation, arguments.moment * main.animator.get_length_of(arguments.animation))
 	return Result.new("The model is at that moment of %s. Look at it with take_picture." % arguments.animation)
+
+
+func load_animations(arguments: Dictionary) -> Result:
+	if not await _wait_for_weights():
+		return _still_computing()
+	if not main.rig.is_skinned():
+		return _fail("There are no weights yet. Use compute_weights.")
+	var problem := _check_path(arguments.path)
+	problem = problem if problem else await main.load_animations(arguments.path)
+	if problem:
+		return _fail("Could not use %s: %s." % [arguments.path, problem])
+	return Result.new("Loaded: %s. Look at them with show_example." % ", ".join(main.animator.get_file_animations()))
 
 
 # --- Steps and files ---
@@ -391,6 +418,13 @@ func export_model(arguments: Dictionary) -> Result:
 
 
 # --- Helpers ---
+
+
+# Returns what is wrong with the path of a skeleton or animation.
+func _check_path(path: String) -> String:
+	if not path.is_absolute_path() or path.get_extension().to_lower() not in Browser.MODEL_TYPES:
+		return "it has to be the full path of a .glb, .gltf or .fbx file"
+	return "" if FileAccess.file_exists(path) else "there is no such file"
 
 
 # Returns false when it takes too long.

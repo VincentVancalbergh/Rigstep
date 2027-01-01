@@ -4,6 +4,7 @@ extends PanelContainer
 
 signal pose_picked(pose: String)
 signal animation_picked(animation: String)
+signal file_wanted
 signal play_toggled(playing: bool)
 signal time_drag_started
 signal time_changed(seconds: float)
@@ -12,20 +13,26 @@ signal time_drag_ended
 var _is_dragging_time := false
 
 
-## Fills the lists with what the animator offers.
-func show_examples(animator: TestAnimator) -> void:
-	for pose in animator.get_poses():
-		%Pose.get_popup().add_item(pose)
-	for animation in animator.get_animations():
-		%Animation.get_popup().add_item(animation)
+func _ready() -> void:
 	%Pose.get_popup().index_pressed.connect(func(i: int) -> void: pose_picked.emit(%Pose.get_popup().get_item_text(i)))
-	%Animation.get_popup().index_pressed.connect(func(i: int) -> void: animation_picked.emit(%Animation.get_popup().get_item_text(i)))
+	%Animation.get_popup().index_pressed.connect(_on_animation_pressed)
 
 
-## Examples need the arms and legs of a person.
-func set_usable(usable: bool) -> void:
-	%Examples.visible = usable
-	%NotUsable.visible = not usable
+## Fills the lists with what fits the skeleton.
+func show_examples(animator: TestAnimator) -> void:
+	var poses: PopupMenu = %Pose.get_popup()
+	poses.clear()
+	for pose in animator.get_poses():
+		poses.add_item(pose)
+	%Pose.visible = poses.item_count > 0
+	var animations: PopupMenu = %Animation.get_popup()
+	animations.clear()
+	animations.add_item("From a File...")
+	for names: PackedStringArray in [animator.get_file_animations(), animator.get_animations()]:
+		if names:
+			animations.add_separator()
+		for animation in names:
+			animations.add_item(animation)
 
 
 ## Shows what the animator does now.
@@ -44,6 +51,13 @@ func show_state(animator: TestAnimator) -> void:
 
 func is_dragging() -> bool:
 	return _is_dragging_time
+
+
+func _on_animation_pressed(i: int) -> void:
+	if i == 0:
+		file_wanted.emit()
+	else:
+		animation_picked.emit(%Animation.get_popup().get_item_text(i))
 
 
 func _on_play_toggled(playing: bool) -> void:

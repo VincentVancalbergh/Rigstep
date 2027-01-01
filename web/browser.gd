@@ -5,13 +5,13 @@ extends Node
 ## A web page cannot look at the disk. The user picks files in a window of the
 ## browser, and what Rigstep saves goes to the downloads.
 
-## A model was picked. The path is that of a copy, which exists until the next.
-signal file_picked(path: String)
 signal pick_failed(reason: String)
 
-const MODEL_TYPES: Array[String] = ["glb", "gltf"]
+const MODEL_TYPES: Array[String] = ["glb", "gltf", "fbx"]
 # A glTF file can come with files for its shapes and pictures.
-const ACCEPTED := ".glb,.gltf,.bin,.png,.jpg,.jpeg,.webp"
+const ACCEPTED_MODELS := ".glb,.gltf,.bin,.png,.jpg,.jpeg,.webp"
+# For a skeleton or an animation.
+const ACCEPTED_SKELETONS := ACCEPTED_MODELS + ",.fbx"
 
 ## What the status bar says also goes to the page, for screen readers and tests.
 @export var status: Label
@@ -20,6 +20,7 @@ var _canvas: JavaScriptObject
 var _told := ""
 var _folder: DirAccess
 var _model := ""
+var _then: Callable
 var _input: JavaScriptObject
 var _reader: JavaScriptObject
 var _next := 0
@@ -62,13 +63,15 @@ func _process(_delta: float) -> void:
 		_canvas.setAttribute("aria-label", _told)
 
 
-## Shows the window of the browser to pick files. Call this right after a click,
-## because browsers refuse it at other times.
-func pick_model() -> void:
+## Shows the window of the browser to pick files. [param then] gets the path of a
+## copy, which exists until the next time. Call this right after a click, because
+## browsers refuse it at other times.
+func pick_file(accepted: String, then: Callable) -> void:
+	_then = then
 	_input = JavaScriptBridge.get_interface("document").createElement("input")
 	_input.type = "file"
 	_input.multiple = true
-	_input.accept = ACCEPTED
+	_input.accept = accepted
 	_input.onchange = _on_picked
 	_input.click()
 
@@ -109,7 +112,7 @@ func _write_file(_arguments: Array) -> void:
 
 func _finish() -> void:
 	if _model:
-		file_picked.emit(_model)
+		_then.call(_model)
 	else:
 		pick_failed.emit("pick a GLB or glTF file")
 	_input = null

@@ -70,6 +70,8 @@ func _initialize() -> void:
 	await _check_example(main)
 	await _check_quadrupeds(main)
 	await _check_humanoids(main)
+	main.import_model(folder + "character.glb")
+	await _check_skeleton_from_file(main)
 	await _check_chains(main)
 	await _check_chains_on_file(main)
 	await process_frame
@@ -99,8 +101,16 @@ func _check_quadrupeds(main: Node) -> void:
 		_check_rests(rig, what)
 	await _check_animal_weights(main)
 	main.get_node("%TestPose").button_pressed = true
-	_check(not main.animator.can_animate() and not main.get_node("%TestBar/%Examples").visible, "an animal gets no poses of a person")
+	var poses: PackedStringArray = main.animator.get_poses()
+	_check("Horse Graze" in poses and "Dog Bite" in poses and "T-Pose" not in poses, "an animal gets the poses of animals")
+	var head_bone := rig.find_bone("Head")
+	var standing := rig.get_bone_global_pose(head_bone).origin.y
+	main.show_example_pose("Horse Graze")
+	_check(rig.get_bone_global_pose(head_bone).origin.y < standing - 0.1, "an animal puts its head down to graze")
+	main.play_animation("Dog Walk")
+	_check(main.animator.is_playing(), "an animal can walk")
 	main.get_node("%TestPose").button_pressed = false
+	await _check_animal_from_file(main)
 	_check_export(rig)
 
 	options.get_node("%Reversed").button_pressed = true
@@ -110,6 +120,76 @@ func _check_quadrupeds(main: Node) -> void:
 	options.choose(SkeletonOptions.Template.HUMANOID)
 	await _add_skeleton(main)
 	_check(rig.find_bone("LeftUpperArm") >= 0, "a humanoid can replace it")
+
+
+# An animal with the bones of Rigstep is recognized.
+func _check_animal_from_file(main: Main) -> void:
+	var rig := main.rig
+	var options: SkeletonOptions = main.get_node("%SkeletonOptions")
+	var path := OS.get_temp_dir().path_join("rigstep_test_animal_%d.glb" % OS.get_process_id())
+	var bones := rig.get_bones()
+	RigExporter.save(rig, path)
+	options.choose(SkeletonOptions.Template.FILE)
+	_check(options.get_ok_button().disabled, "a skeleton from a file needs a file")
+	_check(options.load_file(path) == "" and options.get_file().is_animal(), "the skeleton of an animal is recognized")
+	DirAccess.remove_absolute(path)
+	await _add_skeleton(main)
+	# A file can list the bones in another order.
+	var is_same := rig.get_bone_count() == bones.names.size()
+	for bone in bones.names.size():
+		var here := rig.find_bone(bones.names[bone])
+		is_same = is_same and here >= 0 and rig.joint_positions[here].distance_to(bones.positions[bone]) < 0.01
+	_check(is_same, "the skeleton of an animal from a file fits like the template")
+	options.choose(SkeletonOptions.Template.QUADRUPED)
+	await _add_skeleton(main)
+	await _check_animal_weights(main)
+
+
+# The example has other bone names than Rigstep.
+func _check_skeleton_from_file(main: Main) -> void:
+	var rig := main.rig
+	var options: SkeletonOptions = main.get_node("%SkeletonOptions")
+	options.choose(SkeletonOptions.Template.HUMANOID)
+	await _add_skeleton(main)
+	var hand := rig.joint_positions[rig.find_bone("LeftHand")]
+	var knee := rig.joint_positions[rig.find_bone("RightLowerLeg")]
+	options.choose(SkeletonOptions.Template.FILE)
+	_check(options.load_file("res://README.md") != "" and options.get_ok_button().disabled, "a file without a skeleton is refused")
+	_check(options.load_file("res://example/character.glb") == "" and not options.get_ok_button().disabled, "a skeleton is read from a file")
+	_check(options.get_file().is_person(), "the skeleton of a person is recognized")
+	await _add_skeleton(main)
+	_check(rig.get_bone_count() == 65 and rig.find_bone("upperarm_l") >= 0, "the bones keep the names of the file")
+	_check(rig.joint_positions[rig.find_bone("hand_l")].distance_to(hand) < 0.001 and rig.joint_positions[rig.find_bone("calf_r")].distance_to(knee) < 0.001, "the skeleton of a file fits like the template")
+	_check(not rig.is_skinned() and not rig.keeps_weights, "the weights of the file are not used")
+	main._compute_weights()
+	await main.skinner.finished
+	_check_weights(rig)
+	options.choose(SkeletonOptions.Template.HUMANOID)
+	await _check_animations_from_file(main)
+
+
+func _check_animations_from_file(main: Main) -> void:
+	var bar: TestBar = main.get_node("%TestBar")
+	var path := OS.get_temp_dir().path_join("rigstep_test_animation_%d.glb" % OS.get_process_id())
+	# A file with only bones, like many animations.
+	var person: Node = load("res://animations/person.tscn").instantiate()
+	var state := GLTFState.new()
+	var document := GLTFDocument.new()
+	document.append_from_scene(person, state)
+	document.write_to_filesystem(state, path)
+	person.free()
+	_check(await main.load_animations("res://tests/character.glb") != "", "a file without animations is refused")
+	_check(main.animator.get_file_animations().is_empty(), "and leaves nothing behind")
+	_check(await main.load_animations(path) == "", "animations are read from a file")
+	DirAccess.remove_absolute(path)
+	_check("Walk (file)" in main.animator.get_file_animations() and "Walk" in main.animator.get_animations(), "the animations of a file have their own names")
+	_check(main.animator.is_playing() and bar.visible, "the first animation of a file plays")
+	main.show_animation_moment("Walk", 0.3)
+	var pose := main.rig.get_pose()
+	main.show_animation_moment("Walk (file)", 0.3)
+	var hand := main.rig.find_bone("hand_l")
+	_check(main.rig.get_pose()[hand].origin.distance_to(pose[hand].origin) < 0.02, "an animation of a file bends the model like the example")
+	main.get_node("%TestPose").button_pressed = false
 
 
 # Accepts the dialog and waits until the skeleton is there.
@@ -502,7 +582,7 @@ func _check_examples(main: Main, arm: String, hand: String, what: String) -> voi
 	var foot_at_rest: Vector3 = find.call(foot)
 	_check(not bar.visible, "%s: the examples wait for a test pose" % what)
 	main.show_example_pose("T-Pose")
-	_check(main.is_test_posing() and bar.visible and bar.get_node("%Examples").visible, "%s: an example pose is a test pose" % what)
+	_check(main.is_test_posing() and bar.visible and bar.get_node("%Pose").visible, "%s: an example pose is a test pose" % what)
 	var along: Vector3 = (find.call(hand) - find.call(arm)).normalized()
 	_check(along.x > 0.98, "%s: the arm points to the side in a T-pose (%.3f)" % [what, along.x])
 	var t_pose := rig.get_pose()

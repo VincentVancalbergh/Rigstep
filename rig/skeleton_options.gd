@@ -3,13 +3,17 @@ extends ConfirmationDialog
 ## Asks which skeleton to add.
 
 signal suggest_pressed
+## Only in the browser version, which has its own way to pick files.
+signal file_wanted
 
-enum Template { HUMANOID, QUADRUPED }
+enum Template { HUMANOID, QUADRUPED, FILE }
 
 const DEFAULT_TAIL_BONES := 4
 
 @export var humanoid: SkeletonProfile
 @export var quadruped: SkeletonProfile
+
+var _file: FileSkeleton
 
 
 func _ready() -> void:
@@ -27,6 +31,35 @@ func get_profile() -> SkeletonProfile:
 		return humanoid
 	var profile := QuadrupedFit.resize_chain(quadruped, "Neck", int(%NeckBones.value))
 	return QuadrupedFit.resize_chain(profile, "Tail", int(%TailBones.value))
+
+
+## The skeleton from a file, or null for one of Rigstep itself.
+func get_file() -> FileSkeleton:
+	return _file if %Template.selected == Template.FILE else null
+
+
+## Takes the skeleton from a file. Returns what is wrong, or an empty text.
+func load_file(path: String) -> String:
+	var scene := Model.read_skeleton_file(path)
+	var file: FileSkeleton
+	if scene:
+		add_child(scene)
+		file = FileSkeleton.create(scene)
+		scene.free()
+	# A file that does not work also replaces the one before it.
+	_file = file
+	if file == null:
+		_on_template_selected(%Template.selected)
+		%FileNote.text = "%s has no skeleton that Rigstep can read." % path.get_file()
+		return "it has no skeleton that Rigstep can read"
+	var text := "%s: %d bones. " % [path.get_file(), file.source.bone_names.size()]
+	if file.is_person() or file.is_animal():
+		text += "Rigstep knows these bones, so it looks for the joints on the model."
+	else:
+		text += "Rigstep does not know these bones, so the skeleton only gets the size of the model. Put the joints in place yourself."
+	%FileNote.text = text
+	_on_template_selected(%Template.selected)
+	return ""
 
 
 ## What finds the joints on the model.
@@ -52,6 +85,9 @@ func choose(template: Template, neck_bones := 2, tail_bones := DEFAULT_TAIL_BONE
 ## The loose parts that the user wants to give bones.
 func get_parts() -> Array[LoosePart]:
 	var parts: Array[LoosePart] = []
+	# The skeleton of a file is complete.
+	if get_file():
+		return parts
 	if %Hair.button_pressed:
 		parts.append(LoosePart.create_hair())
 	# The skeleton of an animal has a tail of its own.
@@ -115,4 +151,15 @@ func _on_suggest_pressed() -> void:
 func _on_template_selected(template: int) -> void:
 	%QuadrupedRows.visible = template == Template.QUADRUPED
 	%Tail.visible = template != Template.QUADRUPED
+	%FileRows.visible = template == Template.FILE
+	%PartsLabel.visible = template != Template.FILE
+	%Parts.visible = template != Template.FILE
+	get_ok_button().disabled = template == Template.FILE and _file == null
 	reset_size()
+
+
+func _on_choose_file_pressed() -> void:
+	if Browser.is_used():
+		file_wanted.emit()
+	else:
+		%FileDialog.popup_centered_ratio()

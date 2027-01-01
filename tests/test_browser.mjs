@@ -24,6 +24,9 @@ const PATIENCE = 120_000;
 // The middle of the buttons in the toolbar. Godot draws them itself, so the page
 // does not know where they are. Change these when the toolbar changes.
 const BUTTONS = { import: [33, 15], addSkeleton: [262, 15], computeWeights: [787, 15], export: [1225, 15], openVr: [1227, 704] };
+// Those under the toolbar during a test pose, and in the Add Skeleton window.
+const TEST_BUTTONS = { testPose: [1089, 15], testAnimation: [181, 46], animationFromFile: [181, 79] };
+const SKELETON_BUTTONS = { template: [640, 290], fromFile: [500, 374], chooseFile: [490, 326], add: [554, 420] };
 // The buttons on the page for the headset.
 const PAGE_BUTTONS = { showInRoom: [640, 395], showInVr: [640, 523] };
 const BROWSERS = [
@@ -175,11 +178,24 @@ class Page {
 		await this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
 	}
 
-	async import(file) {
+	// Clicks a button that lets the user pick a file, and picks one.
+	async pick(button, file) {
 		this.chooser = null;
-		await this.click(BUTTONS.import);
+		await this.click(button);
 		const chooser = await waitFor('the window to pick files', () => this.chooser);
 		await this.send('DOM.setFileInputFiles', { files: [file], backendNodeId: chooser.backendNodeId });
+	}
+
+	// Clicks that open a list or window, which needs a moment to show.
+	async open(...buttons) {
+		for (const button of buttons) {
+			await this.click(button);
+			await sleep(2000);
+		}
+	}
+
+	async import(file) {
+		await this.pick(BUTTONS.import, file);
 		await this.waitForStatus(`Imported ${path.basename(file)}`);
 	}
 
@@ -268,6 +284,19 @@ async function checkVersion(address, isBasic) {
 		await page.waitForStatus('Weights are ready');
 		check(true, `${what}: it gets a skeleton and weights`);
 		checkFile(await page.export('character_rigged.glb'), what, 56, 0);
+
+		await page.open(TEST_BUTTONS.testPose, TEST_BUTTONS.testAnimation);
+		await page.pick(TEST_BUTTONS.animationFromFile, RIGGED_MODEL);
+		await page.waitForStatus('it has no animation of a skeleton');
+		check(true, `${what}: a file with animations can be picked`);
+		await page.open(BUTTONS.addSkeleton, SKELETON_BUTTONS.template, SKELETON_BUTTONS.fromFile);
+		await page.pick(SKELETON_BUTTONS.chooseFile, RIGGED_MODEL);
+		await sleep(5000); // Nothing on the page tells when the file is read.
+		await page.click(SKELETON_BUTTONS.add);
+		await page.waitForStatus('Drag the joints onto the model');
+		await page.click(BUTTONS.computeWeights);
+		await page.waitForStatus('Weights are ready');
+		checkFile(await page.export('character_rigged.glb'), `${what}, a skeleton from a file`, RIGGED_BONES, 0);
 
 		await page.import(RIGGED_MODEL);
 		await page.accept();
